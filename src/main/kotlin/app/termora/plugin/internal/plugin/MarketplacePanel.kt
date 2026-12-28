@@ -95,8 +95,9 @@ class MarketplacePanel : JPanel(BorderLayout()), Disposable {
     }
 
     private fun initEvents() {
-        // 立即加载
-        reload()
+        addHierarchyListener {
+            if (isShowing && pluginsPanel.componentCount == 0 && !isLoading.get()) reload()
+        }
     }
 
     fun reload() {

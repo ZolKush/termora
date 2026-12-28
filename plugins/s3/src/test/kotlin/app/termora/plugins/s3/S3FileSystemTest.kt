@@ -18,6 +18,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @Testcontainers
 class S3FileSystemTest {
@@ -26,27 +27,22 @@ class S3FileSystemTest {
     private val sk = randomUUID()
 
     @Container
-    private val monio: GenericContainer<*> = GenericContainer("minio/minio")
-        .withEnv("MINIO_ACCESS_KEY", ak)
-        .withEnv("MINIO_SECRET_KEY", sk)
-        .withExposedPorts(9000, 9090)
-        .withCommand("server", "/data", "--console-address", ":9090", "-address", ":9000")
-
-    companion object {
-
-    }
+    private val s3: GenericContainer<*> = GenericContainer(
+        "motoserver/moto:5.1.17@sha256:0361ac8f0cc6687dcf3835da1d60e31cf457fb0d49229d56586f2aa5c510f170"
+    ).withExposedPorts(5000)
 
     @Test
     fun test() {
-        val endpoint = "http://127.0.0.1:${monio.getMappedPort(9000)}"
+        val endpoint = "http://${s3.host}:${s3.getMappedPort(5000)}"
         val minioClient = MinioClient.builder()
             .endpoint(endpoint)
+            .region("eu-central-1")
             .credentials(ak, sk)
             .build()
 
         for (i in 0 until 1) {
             val bucket = "bucket${i}"
-            minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build())
+            minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).region("eu-central-1").build())
 
             for (n in 0 until 1) {
                 minioClient.putObject(
@@ -59,6 +55,7 @@ class S3FileSystemTest {
         }
 
         val fileSystem = MyS3FileSystem(minioClient)
+        var visited = 0
         val path = fileSystem.getPath("/")
         PathWalker.walkFileTree(path, object : PathVisitor {
             override fun preVisitDirectory(
@@ -73,9 +70,10 @@ class S3FileSystemTest {
                 file: Path,
                 attrs: BasicFileAttributes
             ): FileVisitResult {
-                println(file.readText())
+                assertEquals("Hello 中国", file.readText())
                 file.writeText("test")
-                println(file.readText())
+                assertEquals("test", file.readText())
+                visited++
                 println("visitFile: ${file.absolutePathString()}")
                 return FileVisitResult.CONTINUE
 
@@ -85,7 +83,7 @@ class S3FileSystemTest {
                 file: Path?,
                 exc: IOException
             ): FileVisitResult {
-                return FileVisitResult.TERMINATE
+                throw exc
 
             }
 
@@ -98,6 +96,7 @@ class S3FileSystemTest {
             }
 
         })
-
+        fileSystem.close()
+        assertEquals(1, visited)
     }
 }

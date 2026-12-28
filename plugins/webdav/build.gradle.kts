@@ -6,7 +6,7 @@ project.version = "0.0.2"
 
 dependencies {
     testImplementation(kotlin("test"))
-    implementation("com.github.lookfirst:sardine:5.13")
+    implementation(libs.sardine)
     compileOnly(project(":"))
 }
 

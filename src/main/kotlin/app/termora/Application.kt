@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import org.apache.commons.io.FileUtils
 import org.apache.commons.lang3.StringUtils
 import org.apache.commons.lang3.SystemUtils
@@ -46,14 +45,7 @@ object Application {
             .callTimeout(Duration.ofSeconds(60))
             .writeTimeout(Duration.ofSeconds(60))
             .readTimeout(Duration.ofSeconds(60))
-            .addInterceptor(
-                HttpLoggingInterceptor(object : HttpLoggingInterceptor.Logger {
-                    private val log = LoggerFactory.getLogger(HttpLoggingInterceptor::class.java)
-                    override fun log(message: String) {
-                        if (log.isDebugEnabled) log.debug(message)
-                    }
-                }).setLevel(HttpLoggingInterceptor.Level.BASIC)
-            )
+            .followSslRedirects(false)
             .build()
     }
 

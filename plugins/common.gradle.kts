@@ -1,6 +1,3 @@
-import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
-
-val os: OperatingSystem = DefaultNativePlatform.getCurrentOperatingSystem()
 val pluginName = project.name
 val pluginVersion = project.version.toString()
 val rootProjectVersion = rootProject.version.toString()
@@ -38,8 +35,6 @@ tasks.withType<Jar>().configureEach {
         into("META-INF")
     }
 
-    // archiveBaseName.set("${project.name}-${rootProject.version}")
-    destinationDirectory.set(pluginDirectory)
 }
 
 tasks.named<Copy>("processResources") {
@@ -48,7 +43,8 @@ tasks.named<Copy>("processResources") {
     }
 }
 
-tasks.register<Copy>("copy-dependencies") {
+tasks.register<Sync>("copy-dependencies") {
+    from(tasks.named("jar"))
     from(runtimeClasspathConfiguration) {
         exclude {
             it.file.name.startsWith("kotlin-stdlib") || it.file.name.startsWith("annotations")
@@ -71,17 +67,7 @@ tasks.register<JavaExec>("run-plugin") {
 
     systemProperty("app-version", rootProjectVersion)
     jvmArgs("--add-exports=java.base/sun.nio.ch=ALL-UNNAMED")
-    if (os.isMacOsX) {
-        // NSWindow
-        jvmArgs(
-            "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
-            "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
-            "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
-            "--add-opens=java.desktop/sun.lwawt.macosx.concurrent=ALL-UNNAMED",
-            "--add-exports=java.desktop/com.apple.eawt=ALL-UNNAMED",
-        )
-        systemProperty("apple.awt.application.appearance", "system")
-    }
+
 
     doFirst {
         environment(

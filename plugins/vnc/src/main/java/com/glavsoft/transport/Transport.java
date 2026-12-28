@@ -51,8 +51,12 @@ public class Transport {
     OutputStream origOs;
     private BaudrateMeter baudrateMeter;
 
+    private Socket socket;
+    public Socket getSocket() { return socket; }
+
     public Transport(Socket socket) throws IOException {
         this(new BufferedInputStream(socket.getInputStream()), new BufferedOutputStream(socket.getOutputStream()));
+        this.socket = socket;
     }
 
     public Transport(InputStream is) {

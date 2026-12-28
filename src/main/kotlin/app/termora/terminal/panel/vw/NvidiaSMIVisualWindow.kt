@@ -194,25 +194,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
 
         private val xPath by lazy { XPathFactory.newInstance().newXPath() }
         private val db by lazy {
-            val factory = DocumentBuilderFactory.newInstance()
-            factory.isValidating = false
-            factory.isXIncludeAware = false
-            factory.isNamespaceAware = false
-            val db = factory.newDocumentBuilder()
-            db.setEntityResolver(object : EntityResolver {
-                override fun resolveEntity(
-                    publicId: String?,
-                    systemId: String?
-                ): InputSource? {
-                    return if (StringUtils.contains(systemId, ".dtd")) {
-                        InputSource(StringReader(StringUtils.EMPTY))
-                    } else {
-                        null
-                    }
-                }
-
-            })
-            db
+            app.termora.SafeXml.builder()
         }
 
         private var nvidiaSMI = NvidiaSMI()
@@ -278,7 +260,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
             val doc = try {
                 val (code, text) = SshClients.execChannel(session, "nvidia-smi -x -q")
                 if (StringUtils.isNotBlank(text)) {
-                    db.parse(InputSource(StringReader(text)))
+                    db.parse(InputSource(StringReader(text.replace(Regex("<!DOCTYPE nvidia_smi_log SYSTEM [^>]+>"), ""))))
                 } else {
                     throw IllegalStateException("exit code: $code")
                 }

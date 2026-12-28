@@ -20,3 +20,11 @@ dependencies {
 
 ext.set("Termora-Plugin-Entry", "app.termora.plugins.migration.MigrationPlugin")
 apply(from = "$rootDir/plugins/common.gradle.kts")
+
+tasks.register<Sync>("stageMigration") {
+    from(tasks.jar)
+    from(configurations.runtimeClasspath) {
+        exclude("kotlin-stdlib*.jar", "annotations-*.jar")
+    }
+    into(rootProject.layout.buildDirectory.dir("stage/plugins/migration"))
+}

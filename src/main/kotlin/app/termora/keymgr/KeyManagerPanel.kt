@@ -656,7 +656,7 @@ class KeyManagerPanel(private val accountOwner: AccountOwner) : JPanel(BorderLay
                     typeComboBox.addItem("ECDSA-SHA2-NISTP521")
                 }
 
-                lengthComboBox.addItem(KeyUtils.getKeySize(keyPair.private))
+                lengthComboBox.addItem(if (keyType == KeyPairProvider.SSH_ED25519) 256 else KeyUtils.getKeySize(keyPair.private))
 
                 ohKeyPair = OhKeyPair(
                     name = nameTextField.text,

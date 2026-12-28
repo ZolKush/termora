@@ -5,7 +5,8 @@ import app.termora.RSA
 import org.apache.sshd.common.config.keys.impl.ECDSAPublicKeyEntryDecoder
 import org.apache.sshd.common.keyprovider.AbstractResourceKeyPairProvider
 import org.apache.sshd.common.session.SessionContext
-import org.apache.sshd.common.util.security.eddsa.Ed25519PublicKeyDecoder
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import java.security.KeyFactory
 import org.slf4j.LoggerFactory
 import java.security.Key
 import java.security.KeyPair
@@ -19,13 +20,14 @@ import java.util.concurrent.ConcurrentHashMap
 class OhKeyPairKeyPairProvider(private val id: String) : AbstractResourceKeyPairProvider<String>() {
     companion object {
         private val log = LoggerFactory.getLogger(OhKeyPairKeyPairProvider::class.java)
+        private val provider by lazy { BouncyCastleProvider() }
         private val cache = ConcurrentHashMap<String, Key>()
 
         fun generateKeyPair(ohKeyPair: OhKeyPair): KeyPair {
             val publicKey = cache.getOrPut(ohKeyPair.publicKey) {
                 when (ohKeyPair.type) {
                     "RSA" -> RSA.generatePublic(ohKeyPair.publicKey.decodeBase64())
-                    "ED25519" -> Ed25519PublicKeyDecoder.INSTANCE.generatePublicKey((X509EncodedKeySpec(ohKeyPair.publicKey.decodeBase64())))
+                    "ED25519" -> KeyFactory.getInstance("Ed25519", provider).generatePublic((X509EncodedKeySpec(ohKeyPair.publicKey.decodeBase64())))
                     "ECDSA-SHA2-NISTP256","ECDSA-SHA2-NISTP384","ECDSA-SHA2-NISTP521" ->
                         ECDSAPublicKeyEntryDecoder.INSTANCE.generatePublicKey(X509EncodedKeySpec(ohKeyPair.publicKey.decodeBase64()))
                     else -> throw UnsupportedOperationException("${ohKeyPair.type} is not supported")
@@ -35,7 +37,7 @@ class OhKeyPairKeyPairProvider(private val id: String) : AbstractResourceKeyPair
             val privateKey = cache.getOrPut(ohKeyPair.privateKey) {
                 when (ohKeyPair.type) {
                     "RSA" -> RSA.generatePrivate(ohKeyPair.privateKey.decodeBase64())
-                    "ED25519" -> Ed25519PublicKeyDecoder.INSTANCE.generatePrivateKey(PKCS8EncodedKeySpec(ohKeyPair.privateKey.decodeBase64()))
+                    "ED25519" -> KeyFactory.getInstance("Ed25519", provider).generatePrivate(PKCS8EncodedKeySpec(ohKeyPair.privateKey.decodeBase64()))
                     "ECDSA-SHA2-NISTP256","ECDSA-SHA2-NISTP384","ECDSA-SHA2-NISTP521" ->
                         ECDSAPublicKeyEntryDecoder.INSTANCE.generatePrivateKey(PKCS8EncodedKeySpec(ohKeyPair.privateKey.decodeBase64()))
                     else -> throw UnsupportedOperationException("${ohKeyPair.type} is not supported")

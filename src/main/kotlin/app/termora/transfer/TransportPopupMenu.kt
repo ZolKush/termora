@@ -274,7 +274,6 @@ internal class TransportPopupMenu(
         NewFile,
         Refresh,
         ChangePermissions,
-        Rmrf,
         Reconnect,
         Paste,
         Copy,

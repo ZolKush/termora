@@ -8,7 +8,10 @@ import com.formdev.flatlaf.FlatLaf
 import com.formdev.flatlaf.util.UIScale
 import com.github.weisj.jsvg.SVGDocument
 import com.github.weisj.jsvg.parser.SVGLoader
-import com.github.weisj.jsvg.parser.impl.MutableLoaderContext
+import com.github.weisj.jsvg.parser.LoaderContext
+import com.github.weisj.jsvg.parser.resources.ResourcePolicy
+import app.termora.plugin.PluginFiles
+import app.termora.SafeXml
 import java.awt.Component
 import java.awt.Graphics
 import java.awt.Graphics2D
@@ -17,13 +20,15 @@ import javax.swing.Icon
 
 class PluginSVGIcon(input: InputStream, dark: InputStream? = null) : Icon {
 
-    companion object {
-        private val svgLoader = SVGLoader()
+    private fun load(input: InputStream): SVGDocument? = runCatching {
+        val bytes = PluginFiles.bounded(input, 256 * 1024)
+        SafeXml.builder().parse(bytes.inputStream())
+        val context = LoaderContext.builder().externalResourcePolicy(ResourcePolicy.DENY_ALL).build()
+        SVGLoader().load(bytes.inputStream(), null, context)
+    }.getOrNull()
 
-    }
-
-    private val document = svgLoader.load(input, null, MutableLoaderContext.createDefault())
-    private val darkDocument = dark?.let { svgLoader.load(it, null, MutableLoaderContext.createDefault()) }
+    private val document = load(input)
+    private val darkDocument = dark?.let { load(it) }
 
     override fun getIconHeight(): Int {
         return 32

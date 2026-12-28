@@ -277,7 +277,7 @@ internal class DefaultInternalTransferManager(
 
         val isDirectory = pair.second.isDirectory
         val path = pair.first
-        if (isDirectory.not() || mode == TransferMode.Rmrf) {
+        if (isDirectory.not()) {
             var name = path.name
             if (workdir.fileSystem.isWindowsFileSystem()) {
                 name = name.replace(":", "-")
@@ -384,15 +384,6 @@ internal class DefaultInternalTransferManager(
                     source,
                     isDirectory,
                     if (isDirectory) 1 else Files.size(source)
-                )
-            }
-            mode == TransferMode.Rmrf -> {
-                return CommandTransfer(
-                    parentId,
-                    source as SftpPath,
-                    isDirectory,
-                    if (isDirectory) 1 else Files.size(source),
-                    "rm -rf ${source.absolutePathString()}",
                 )
             }
             mode == TransferMode.ChangePermission -> {

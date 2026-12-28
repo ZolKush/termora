@@ -13,7 +13,6 @@ import app.termora.snippet.SnippetManager
 import org.apache.commons.io.FileUtils
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.util.concurrent.CountDownLatch
 import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
@@ -28,49 +27,22 @@ class MigrationApplicationRunnerExtension private constructor() : ApplicationRun
         val file = getDatabaseFile()
         if (file.exists().not()) return
 
-        // 如果数据库文件存在，那么需要迁移文件
-        val countDownLatch = CountDownLatch(1)
-
         SwingUtilities.invokeAndWait {
             try {
-                // 打开数据
+                if (!MigrationDialog(null).open()) return@invokeAndWait
+                DatabaseManager.getInstance().backupBeforeMigration()
                 openDatabase()
-
-                // 尝试解锁
-                openDoor()
-
-                // 询问是否迁移
-                if (askMigrate()) {
-
-                    // 迁移
-                    migrate()
-
-                    // 移动到旧的目录
-                    moveOldDirectory()
-
-                    // 重启
-                    restart()
-
+                if (Doorman.getInstance().isWorking() && !DoormanDialog(null).open()) {
+                    Disposer.dispose(Database.getDatabase())
+                    return@invokeAndWait
                 }
-
+                migrate()
+                moveOldDirectory()
+                restart()
             } catch (e: Exception) {
-                if (log.isErrorEnabled) {
-                    log.error(e.message, e)
-                }
-            } finally {
-                countDownLatch.countDown()
-            }
-
-        }
-
-        countDownLatch.await()
-
-    }
-
-    private fun openDoor() {
-        if (Doorman.getInstance().isWorking()) {
-            if (DoormanDialog(null).open().not()) {
-                Disposer.dispose(TermoraFrameManager.getInstance())
+                log.error("Profile migration failed", e)
+                JOptionPane.showMessageDialog(null, "Profile migration stopped. Check the backup and try again.",
+                    I18n.getString("termora.title"), JOptionPane.ERROR_MESSAGE)
             }
         }
     }
@@ -153,21 +125,6 @@ class MigrationApplicationRunnerExtension private constructor() : ApplicationRun
         }
 
 
-    }
-
-    private fun askMigrate(): Boolean {
-
-        if (MigrationDialog(null).open()) {
-            return true
-        }
-
-        // 移动到旧的目录
-        moveOldDirectory()
-
-        // 重启
-        restart()
-
-        return false
     }
 
     private fun moveOldDirectory() {

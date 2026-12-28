@@ -65,6 +65,8 @@ internal class RDPProtocolProvider private constructor() : GenericProtocolProvid
             }
         }
 
+        require(listOf(host.host, host.username, host.options.extras["desktop"].orEmpty())
+            .none { value -> value.any(Char::isISOControl) })
         val sb = StringBuilder()
         sb.append("full address:s:")
         if (SystemUtils.IS_OS_WINDOWS && Strings.CI.contains(host.host, ":")) {
@@ -97,10 +99,12 @@ internal class RDPProtocolProvider private constructor() : GenericProtocolProvid
             var ep = StringUtils.EMPTY
 
             if (SystemInfo.isWindows) {
-                val cmd = "ConvertTo-SecureString '${password}' -AsPlainText -Force | ConvertFrom-SecureString"
-                val process = ProcessBuilder("powershell.exe", "-NoProfile", "-Command", cmd).start()
-                if (process.waitFor() == 0) {
-                    ep = String(process.inputStream.readAllBytes())
+                val clear = password.toByteArray(Charsets.UTF_16LE)
+                try {
+                    ep = org.apache.commons.codec.binary.Hex.encodeHexString(
+                        com.sun.jna.platform.win32.Crypt32Util.cryptProtectData(clear))
+                } finally {
+                    clear.fill(0)
                 }
             }
 
@@ -109,7 +113,7 @@ internal class RDPProtocolProvider private constructor() : GenericProtocolProvid
             }
 
             // 如果获取加密密码失败，那么依然要走剪切板
-            if (ep.isBlank() || SystemInfo.isMacOS) {
+            if (SystemInfo.isMacOS) {
                 val systemClipboard = windowScope.window.toolkit.systemClipboard
                 systemClipboard.setContents(StringSelection(password), null)
                 // clear password
@@ -131,7 +135,7 @@ internal class RDPProtocolProvider private constructor() : GenericProtocolProvid
         if (SystemInfo.isMacOS) {
             ProcessBuilder("open", file.absolutePath).start()
         } else if (SystemInfo.isWindows) {
-            ProcessBuilder("mstsc", file.absolutePath).start()
+            ProcessBuilder("mstsc.exe", file.absolutePath).start().onExit().thenRun { file.delete() }
         }
 
     }

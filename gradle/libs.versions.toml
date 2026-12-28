@@ -1,52 +1,42 @@
 [versions]
-kotlin = "2.3.10"
-slf4j = "2.0.17"
-pty4j = "0.13.10"
-tinylog = "2.7.0"
+kotlin = "2.5.0"
+slf4j = "2.0.20"
+pty4j = "0.14.0"
+tinylog = "2.8.1"
 kotlinx-coroutines = "1.11.0"
-flatlaf = "3.7.1"
-kotlinx-serialization-json = "1.9.0"
-commons-codec = "1.22.0"
-commons-lang3 = "3.20.0"
+flatlaf = "3.8"
+kotlinx-serialization-json = "1.13.0"
+commons-codec = "1.23.0"
+commons-lang3 = "3.22.0"
 commons-csv = "1.14.1"
 commons-net = "3.13.0"
 commons-text = "1.15.0"
 commons-compress = "1.28.0"
-commons-vfs2 = "2.10.0"
 swingx = "1.6.5-1"
 jgoodies-forms = "1.9.0"
 jfa = "1.2.0"
-oshi = "6.9.3"
-versioncompare = "1.4.1"
+oshi = "7.9.1"
+versioncompare = "1.5.0"
 jna = "5.19.1"
 jSystemThemeDetector = "3.9.1"
-commons-io = "2.21.0"
+commons-io = "2.22.0"
 jbr-api = "17.1.10.1"
-hutool = "5.8.40"
-jsch = "2.27.3"
-okhttp = "5.4.0"
-sshj = "0.39.0"
-sshd-core = "2.15.0"
-jgit = "7.4.0.202509020913-r"
-commonmark = "0.28.0"
+okhttp = "5.5.1"
+sshd-core = "2.21.0"
+jgit = "8.0.0.202612020050-r"
 jnafilechooser = "1.1.2"
 xodus = "2.0.1"
 bip39 = "1.0.9"
-colorpicker = "2.0.1"
-rhino = "1.9.0"
-delight-rhino-sandbox = "0.2.1"
-testcontainers = "2.0.4"
-mixpanel = "1.9.0"
+colorpicker = "2.1.0"
+testcontainers = "2.0.5"
 jSerialComm = "2.11.4"
 ini4j = "0.5.5-2"
 restart4j = "0.0.1"
-eddsa = "0.3.0"
-exposed = "1.1.0"
-h2 = "2.3.232"
-sqlite = "3.53.2.0"
-jug = "5.2.0"
-semver4j = "6.0.0"
-jsvg = "2.1.0"
+exposed = "1.6.2"
+sqlite = "3.55.0.0"
+jug = "5.2.1"
+semver4j = "6.2.0"
+jsvg = "2.2.0"
 dom4j = "2.2.0"
 
 [libraries]
@@ -62,7 +52,6 @@ commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.
 commons-csv = { group = "org.apache.commons", name = "commons-csv", version.ref = "commons-csv" }
 commons-text = { group = "org.apache.commons", name = "commons-text", version.ref = "commons-text" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commons-compress" }
-commons-vfs2 = { group = "org.apache.commons", name = "commons-vfs2", version.ref = "commons-vfs2" }
 pty4j = { group = "org.jetbrains.pty4j", name = "pty4j", version.ref = "pty4j" }
 ini4j = { module = "org.jetbrains.intellij.deps:ini4j", version.ref = "ini4j" }
 flatlaf = { group = "com.formdev", name = "flatlaf", version.ref = "flatlaf" }
@@ -82,14 +71,10 @@ oshi-core = { module = "com.github.oshi:oshi-core", version.ref = "oshi" }
 commons-io = { module = "commons-io:commons-io", version.ref = "commons-io" }
 restart4j = { module = "com.github.hstyi:restart4j", version.ref = "restart4j" }
 jbr-api = { module = "com.jetbrains:jbr-api", version.ref = "jbr-api" }
-hutool = { module = "cn.hutool:hutool-all", version.ref = "hutool" }
-jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-logging = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttp" }
-sshj = { module = "com.hierynomus:sshj", version.ref = "sshj" }
 sshd-core = { module = "org.apache.sshd:sshd-core", version.ref = "sshd-core" }
 jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
-commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 jgit-sshd = { module = "org.eclipse.jgit:org.eclipse.jgit.ssh.apache", version.ref = "jgit" }
 jgit-agent = { module = "org.eclipse.jgit:org.eclipse.jgit.ssh.apache.agent", version.ref = "jgit" }
 xodus-openAPI = { module = "org.jetbrains.xodus:xodus-openAPI", version.ref = "xodus" }
@@ -97,22 +82,35 @@ xodus-environment = { module = "org.jetbrains.xodus:xodus-environment", version.
 xodus-vfs = { module = "org.jetbrains.xodus:xodus-vfs", version.ref = "xodus" }
 jnafilechooser = { module = "com.github.steos.jnafilechooser:jnafilechooser-api", version.ref = "jnafilechooser" }
 bip39 = { module = "cash.z.ecc.android:kotlin-bip39", version.ref = "bip39" }
-rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
-delight-rhino-sandbox = { module = "org.javadelight:delight-rhino-sandbox", version.ref = "delight-rhino-sandbox" }
 colorpicker = { module = "org.drjekyll:colorpicker", version.ref = "colorpicker" }
-mixpanel = { module = "com.mixpanel:mixpanel-java", version.ref = "mixpanel" }
 jSerialComm = { module = "com.fazecast:jSerialComm", version.ref = "jSerialComm" }
-eddsa = { module = "net.i2p.crypto:eddsa", version.ref = "eddsa" }
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
 exposed-crypt = { module = "org.jetbrains.exposed:exposed-crypt", version.ref = "exposed" }
 exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }
-exposed-migration = { module = "org.jetbrains.exposed:exposed-migration-core", version.ref = "exposed" }
-h2 = { module = "com.h2database:h2", version.ref = "h2" }
 sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
 jug = { module = "com.fasterxml.uuid:java-uuid-generator", version.ref = "jug" }
 jsvg = { module = "com.github.weisj:jsvg", version.ref = "jsvg" }
 dom4j = { module = "org.dom4j:dom4j", version.ref = "dom4j" }
 semver4j = { module = "org.semver4j:semver4j", version.ref = "semver4j" }
+
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version = "1.87" }
+bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version = "1.87" }
+sshd-sftp = { module = "org.apache.sshd:sshd-sftp", version.ref = "sshd-core" }
+minio = { module = "io.minio:minio", version = "9.0.4" }
+aliyunsdkoss = { module = "com.aliyun.oss:aliyun-sdk-oss", version = "3.18.5" }
+jaxbapi = { module = "javax.xml.bind:jaxb-api", version = "2.3.1" }
+activation = { module = "javax.activation:activation", version = "1.1.1" }
+jaxbruntime = { module = "org.glassfish.jaxb:jaxb-runtime", version = "2.3.9" }
+cosapi = { module = "com.qcloud:cos_api", version = "5.6.283" }
+esdkobsjavabundle = { module = "com.huaweicloud:esdk-obs-java-bundle", version = "3.26.9" }
+commonspool2 = { module = "org.apache.commons:commons-pool2", version = "2.13.1" }
+rsyntaxtextarea = { module = "com.fifesoft:rsyntaxtextarea", version = "4.1.0" }
+languagesupport = { module = "com.fifesoft:languagesupport", version = "4.0.0" }
+autocomplete = { module = "com.fifesoft:autocomplete", version = "4.0.0" }
+geoip2 = { module = "com.maxmind.geoip2:geoip2", version = "5.3.0" }
+geolite2 = { module = "com.github.hstyi:geolite2", version = "v1.0-202603020109" }
+sardine = { module = "com.github.lookfirst:sardine", version = "5.13" }
+smbj = { module = "com.hierynomus:smbj", version = "0.15.0" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

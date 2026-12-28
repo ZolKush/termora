@@ -4,7 +4,7 @@
 
 # Termora
 
-**Termora** is a cross-platform terminal emulator and SSH client, available on **Windows, macOS, and Linux**.
+This fork of **Termora** targets Windows and Linux x86-64. [Read the upgrade and recovery instructions](UPGRADE.ru.md) before opening your existing profile. Cloud sync, telemetry and automatic update checks are disabled.
 
 <div align="center">
   <img src="docs/readme.png" alt="Readme" />
@@ -42,7 +42,6 @@ Termora is developed using [**Kotlin/JVM**](https://kotlinlang.org/) and partial
 
 - Auto-upload after editing and saving
 - Rename files and folders
-- Quick deletion of large folders (`rm -rf` supported)
 - Visual permission editing
 - Create new files and folders
 
@@ -64,7 +63,6 @@ Termora is developed using [**Kotlin/JVM**](https://kotlinlang.org/) and partial
 ## 🧩 Plugins
 
 - 🌍 Geo: Display geolocation of hosts
-- 🔄 Sync: Sync settings to Gist or WebDAV
 - 🗂️ WebDAV: Connect to WebDAV storage
 - 📝 Editor: Built-in SFTP file editor
 - 📡 SMB:  Connect to [SMB](https://en.wikipedia.org/wiki/Server_Message_Block)
@@ -79,16 +77,11 @@ Termora is developed using [**Kotlin/JVM**](https://kotlinlang.org/) and partial
 
 ## 📦 Download
 
-- 🧾 [Latest Release](https://github.com/TermoraDev/termora/releases/latest)
-- 🍺 **Homebrew**: `brew install --cask termora`
-- 🔨 **WinGet**: `winget install termora`
-- <img src="https://apps.microsoft.com/assets/icons/logo-16x16.png" alt="microsoft logo"/> <b>Microsoft Store</b>: <a href="https://apps.microsoft.com/store/detail/9NRZBHG43SB9?cid=DevShareMCLPCS">Visit Termora in the Microsoft Store</a>
-
-
+[Fork releases](https://github.com/ZolKush/termora/releases) include the Windows installer and Linux AppImage and tar.gz packages. Only the migration plugin is bundled.
 
 ## 🛠️ Development
 
-We recommend using the [JetBrainsRuntime](https://github.com/JetBrains/JetBrainsRuntime) JDK for development.
+Use JBR SDK 25. Run `./gradlew build` for all modules or `./gradlew build -Pintegration` with Docker for S3. Packaging uses `:dist` with the tools pinned in [prepare-ci.ps1](packaging/prepare-ci.ps1).
 
 - Run locally: `./gradlew :run`
 

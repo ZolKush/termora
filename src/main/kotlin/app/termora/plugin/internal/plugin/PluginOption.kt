@@ -18,7 +18,7 @@ import org.apache.commons.io.IOUtils
 import java.awt.BorderLayout
 import java.io.File
 import java.util.jar.JarFile
-import java.util.zip.ZipInputStream
+import app.termora.plugin.PluginFiles
 import javax.swing.*
 
 class PluginOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable, AccountExtension {
@@ -135,36 +135,23 @@ class PluginOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable, Acc
     private fun installPluginFromDisk(file: File) {
         val dir = Application.createSubTemporaryDir("plugin").toFile()
 
-        file.inputStream().use { input ->
-            ZipInputStream(input).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (entry.isDirectory.not()) {
-                        val entryFile = File(dir, entry.name)
-                        FileUtils.forceMkdirParent(entryFile)
-                        entryFile.outputStream().use { os -> IOUtils.copy(zis, os) }
-                    }
-                    entry = zis.nextEntry
+        try {
+            PluginFiles.extract(file, dir)
+            val descriptors = FileUtils.listFiles(dir, arrayOf("jar"), true).mapNotNull { item ->
+                JarFile(item).use { jar ->
+                    if (jar.getEntry("META-INF/plugin.xml") == null) null else item.parentFile to parseJarFile(jar)
                 }
             }
-        }
-
-        // 尝试读取插件内容
-        for (item in FileUtils.listFiles(dir, arrayOf("jar"), true)) {
-            try {
-                val pluginDescriptor = JarFile(item).use { parseJarFile(it) }
-                SwingUtilities.invokeLater { installPlugin(item.parentFile, pluginDescriptor) }
-                return
-            } catch (_: Exception) {
-                continue
+            val (folder, descriptor) = descriptors.single()
+            val install = Runnable { installPlugin(folder, descriptor) }
+            if (SwingUtilities.isEventDispatchThread()) install.run() else SwingUtilities.invokeAndWait(install)
+        } catch (_: Exception) {
+            SwingUtilities.invokeLater {
+                OptionPane.showMessageDialog(owner, I18n.getString("termora.settings.plugin.install-failed"),
+                    messageType = JOptionPane.ERROR_MESSAGE)
             }
-        }
-
-        SwingUtilities.invokeLater {
-            OptionPane.showMessageDialog(
-                owner, I18n.getString("termora.settings.plugin.install-failed"),
-                messageType = JOptionPane.ERROR_MESSAGE
-            )
+        } finally {
+            FileUtils.deleteQuietly(dir)
         }
     }
 
@@ -175,25 +162,11 @@ class PluginOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable, Acc
                 optionType = JOptionPane.OK_CANCEL_OPTION,
                 messageType = JOptionPane.WARNING_MESSAGE,
                 options = arrayOf(I18n.getString("termora.settings.plugin.install"), I18n.getString("termora.cancel")),
-                initialValue = I18n.getString("termora.settings.plugin.install")
+                initialValue = I18n.getString("termora.cancel")
             ) != JOptionPane.OK_OPTION
         ) return
 
-        var pluginDirectory = FileUtils.getFile(PluginManager.getInstance().getPluginDirectory(), pluginDescriptor.id)
-
-        // 如果已经存在，那么变成更新插件
-        if (pluginDirectory.exists() && pluginDirectory.isDirectory) {
-            pluginDirectory = FileUtils.getFile(pluginDirectory, "updated")
-            if (pluginDirectory.exists()) {
-                FileUtils.deleteQuietly(pluginDirectory)
-            }
-        }
-        FileUtils.forceMkdir(pluginDirectory)
-
-        for (file in folder.listFiles { it.isFile } ?: emptyArray()) {
-            FileUtils.moveFileToDirectory(file, pluginDirectory, false)
-        }
-
+        PluginFiles.install(folder, pluginDescriptor.id, pluginDescriptor.version.toString())
 
         val descriptor = PluginPluginDescriptor(
             plugin = pluginDescriptor.plugin,
@@ -224,9 +197,9 @@ class PluginOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable, Acc
         val icon = jarFile.getEntry("META-INF/pluginIcon.svg")
         val darkIcon = jarFile.getEntry("META-INF/pluginIcon_dark.svg")
 
-        val pluginInputSteam = jarFile.getInputStream(plugin).readAllBytes().inputStream()
-        val iconStream = icon?.let { jarFile.getInputStream(it).readAllBytes().inputStream() }
-        val darkIconStream = darkIcon?.let { jarFile.getInputStream(it).readAllBytes().inputStream() }
+        val pluginInputSteam = PluginFiles.bounded(jarFile.getInputStream(plugin)).inputStream()
+        val iconStream = icon?.let { PluginFiles.bounded(jarFile.getInputStream(it)).inputStream() }
+        val darkIconStream = darkIcon?.let { PluginFiles.bounded(jarFile.getInputStream(it)).inputStream() }
 
         return PluginXmlParser.parse(
             pluginInputSteam,

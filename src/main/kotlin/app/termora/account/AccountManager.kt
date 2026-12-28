@@ -96,7 +96,8 @@ class AccountManager private constructor() : ApplicationRunnerExtension {
             .header("Authorization", "Bearer ${getRefreshToken()}")
             .post(body)
             .build()
-        val response = Application.httpClient.newCall(request).execute()
+        require(request.url.isHttps) { "Account service requires HTTPS" }
+        val response = Application.httpClient.newBuilder().followRedirects(false).build().newCall(request).execute()
         if (response.code == 401) {
             IOUtils.closeQuietly(response)
             logout()

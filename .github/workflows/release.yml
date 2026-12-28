@@ -1,0 +1,101 @@
+name: Build and release Termora
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['[0-9]*.[0-9]*.[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version and prepare verified tools
+        shell: pwsh
+        run: ./packaging/prepare-ci.ps1
+      - name: Check runtime, plugin and build dependencies against OSV
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: ./packaging/audit.ps1
+      - name: Test all modules and package Linux x86-64
+        if: runner.os == 'Linux'
+        env:
+          ARCH: x86_64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils desktop-file-utils
+          ./gradlew --no-daemon --dependency-verification strict build :dist -Pintegration
+          tar -xzf build/distributions/*.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/Termora/bin/Termora" --self-test
+          image=(build/distributions/*.AppImage)
+          "${image[0]}" --appimage-extract-and-run --self-test
+      - name: Test all modules and package Windows x86-64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\gradlew.bat --no-daemon --dependency-verification strict build :dist
+          if ($LASTEXITCODE) { throw 'Gradle failed' }
+          $exe = @(Get-ChildItem build/distributions/*.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one installer' }
+          $dir = "$env:RUNNER_TEMP\Termora"
+          $setup = Start-Process -FilePath $exe[0].FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode) { throw 'Installation failed' }
+          $test = Start-Process -FilePath "$dir\Termora.exe" -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+          if ($test.ExitCode) { throw 'Self-test failed' }
+      - name: Collect only requested packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: termora-${{ runner.os }}-x64
+          path: |
+            build/distributions/termora-*-windows-x86-64.exe
+            build/distributions/termora-*-linux-x86-64.AppImage
+            build/distributions/termora-*-linux-x86-64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'ZolKush/termora'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: termora-*-x64
+          path: release
+          merge-multiple: true
+      - name: Verify the full release set and generate digests
+        working-directory: release
+        run: |
+          test "$(find . -type f | wc -l)" -eq 3
+          sha256sum "termora-$GITHUB_REF_NAME-windows-x86-64.exe" \
+            "termora-$GITHUB_REF_NAME-linux-x86-64.AppImage" \
+            "termora-$GITHUB_REF_NAME-linux-x86-64.tar.gz" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: 'release/*'
+          create-storage-record: false
+      - name: Publish the verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "Termora $GITHUB_REF_NAME" --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" release/*

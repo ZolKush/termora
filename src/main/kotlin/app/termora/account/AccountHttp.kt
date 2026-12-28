@@ -27,6 +27,11 @@ import javax.swing.SwingUtilities
 object AccountHttp {
     private val log = LoggerFactory.getLogger(AccountHttp::class.java)
     val client = Application.httpClient.newBuilder()
+        .followRedirects(false)
+        .addInterceptor { chain ->
+            if (!chain.request().url.isHttps) throw java.io.IOException("Account service requires HTTPS")
+            chain.proceed(chain.request())
+        }
         .addInterceptor(UserAgentInterceptor())
         .addInterceptor(SignatureInterceptor())
         .addInterceptor(AccessTokenInterceptor())
@@ -45,9 +50,6 @@ object AccountHttp {
             throw ResponseException(response.code, "response body is empty", response)
         }
 
-        if (log.isDebugEnabled) {
-            log.debug("url: ${request.url} response: $text")
-        }
 
         return text
     }
@@ -179,7 +181,7 @@ object AccountHttp {
             }
 
             val response = chain.proceed(builder.build())
-            if (response.code == 401 && accountManager.isLocally().not()) {
+            if (response.code == 401 && accountManager.isLocally().not() && chain.request().header("Authorization") == null) {
                 IOUtils.closeQuietly(response)
 
                 if (isRefreshing.compareAndSet(false, true)) {
@@ -195,7 +197,7 @@ object AccountHttp {
                 } else {
                     lock.lock()
                     try {
-                        condition.await()
+                        while (isRefreshing.get()) condition.await()
                     } finally {
                         lock.unlock()
                     }

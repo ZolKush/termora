@@ -5,19 +5,16 @@ import app.termora.Application.ohMyJson
 import app.termora.OptionsPane.Companion.FORM_MARGIN
 import app.termora.actions.AnAction
 import app.termora.actions.AnActionEvent
-import app.termora.database.DatabaseManager
 import app.termora.plugin.internal.extension.DynamicExtensionHandler
 import com.jgoodies.forms.builder.FormBuilder
 import com.jgoodies.forms.layout.FormLayout
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.apache.commons.codec.binary.Hex
-import org.apache.commons.io.IOUtils
 import org.apache.commons.lang3.StringUtils
 import org.apache.commons.lang3.time.DateFormatUtils
 import org.jdesktop.swingx.JXBusyLabel
@@ -32,7 +29,6 @@ import java.util.*
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import javax.swing.*
-import kotlin.time.Duration.Companion.milliseconds
 
 
 class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
@@ -41,11 +37,8 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
     }
 
     private val owner get() = SwingUtilities.getWindowAncestor(this)
-    private val databaseManager get() = DatabaseManager.getInstance()
     private val accountManager get() = AccountManager.getInstance()
-    private val accountProperties get() = AccountProperties.getInstance()
     private val userInfoPanel = JPanel(BorderLayout())
-    private val lastSynchronizationOnLabel = JLabel()
     private val serverManager get() = ServerManager.getInstance()
     private val cardLayout = CardLayout()
     private val contentPanel = JPanel(cardLayout)
@@ -109,12 +102,6 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
             I18n.getString("termora.settings.account.lifetime")
         else
             DateFormatUtils.format(Date(subscription.endAt), I18n.getString("termora.date-format"))
-        val lastSynchronizationOn = if (isFreePlan) "-" else
-            DateFormatUtils.format(
-                Date(accountManager.getLastSynchronizationOn()),
-                I18n.getString("termora.date-format")
-            )
-
         var server = accountManager.getServer()
         var email = accountManager.getEmail()
         if (isLocally) {
@@ -153,7 +140,6 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
             }
         }
 
-        lastSynchronizationOnLabel.text = lastSynchronizationOn
 
         return FormBuilder.create().layout(layout).debug(false)
             .add("${I18n.getString("termora.settings.account.server")}:").xy(1, rows)
@@ -164,9 +150,7 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
             .add(planBox).xy(3, rows).apply { rows += step }
             .add("${I18n.getString("termora.settings.account.valid-to")}:").xy(1, rows)
             .add(validTo).xy(3, rows).apply { rows += step }
-            .add("${I18n.getString("termora.settings.account.synchronization-on")}:").xy(1, rows)
-            .add(lastSynchronizationOnLabel).xy(3, rows).apply { rows += step }
-            .add(createActionPanel(isFreePlan)).xyw(1, rows, 3).apply { rows += step }
+            .add(createActionPanel()).xyw(1, rows, 3).apply { rows += step }
             .build()
     }
 
@@ -193,7 +177,7 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
             .build()
     }
 
-    private fun createActionPanel(isFreePlan: Boolean): JComponent {
+    private fun createActionPanel(): JComponent {
         val actionBox = Box.createHorizontalBox()
         actionBox.add(Box.createHorizontalGlue())
         val actions = mutableSetOf<JComponent>()
@@ -205,41 +189,9 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
                 }
             }).apply { isFocusable = false })
         } else {
-            if (isFreePlan.not()) {
-                actions.add(JXHyperlink(object : AnAction(I18n.getString("termora.settings.account.sync-now")) {
-                    override fun actionPerformed(evt: AnActionEvent) {
-                        // 全量同步
-                        accountProperties.nextSynchronizationSince = 0
-
-                        // 拉取
-                        PullService.getInstance().trigger()
-
-                        // 推送
-                        PushService.getInstance().trigger()
-
-                        swingCoroutineScope.launch(Dispatchers.IO) {
-                            // 刷新账户
-                            accountManager.refreshAccount()
-
-                            withContext(Dispatchers.Swing) {
-                                isEnabled = false
-                                lastSynchronizationOnLabel.text = DateFormatUtils.format(
-                                    Date(System.currentTimeMillis()),
-                                    I18n.getString("termora.date-format")
-                                )
-                            }
-                            delay(1500.milliseconds)
-                            withContext(Dispatchers.Swing) { isEnabled = true }
-                        }
-                    }
-                }).apply { isFocusable = false })
-            }
-
             actions.add(JXHyperlink(object : AnAction(I18n.getString("termora.settings.account.logout")) {
                 override fun actionPerformed(evt: AnActionEvent) {
-                    val hasUnsyncedData = databaseManager.unsyncedData().isNotEmpty()
-                    val message = if (hasUnsyncedData) "termora.settings.account.unsynced-logout-confirm"
-                    else "termora.settings.account.logout-confirm"
+                    val message = "termora.settings.account.local-logout"
                     val option = OptionPane.showConfirmDialog(
                         owner, I18n.getString(message),
                         optionType = JOptionPane.OK_CANCEL_OPTION,
@@ -279,6 +231,7 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
         val dialog = LoginServerDialog(owner)
         dialog.isVisible = true
         val server = dialog.server ?: return
+        if (!server.server.startsWith("https://")) return
 
         showLoginPanel()
 
@@ -331,54 +284,53 @@ class AccountOption : JPanel(BorderLayout()), OptionsPane.Option, Disposable {
         val keypair = RSA.generateKeyPair(2048)
         val future = CompletableFuture<LoginResult>()
 
-        httpServer.createContext("/callback") { exchange ->
-            val method = exchange.requestMethod
-            if (method.equals("OPTIONS", ignoreCase = true)) {
-                exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
-                exchange.responseHeaders.add("Access-Control-Allow-Methods", "POST, OPTIONS")
-                exchange.responseHeaders.add("Access-Control-Allow-Headers", "Content-Type")
-                exchange.sendResponseHeaders(204, -1)
-            } else {
-                var loginResult: LoginResult? = null
-
-                if (method.equals("POST", ignoreCase = true)) {
-                    try {
-                        val text = String(exchange.requestBody.readAllBytes())
-                        loginResult = ohMyJson.decodeFromString<LoginResult>(text)
-
-                        val secretKey = RSA.decrypt(keypair.private, Hex.decodeHex(loginResult.secretKey))
-                        val secretIv = RSA.decrypt(keypair.private, Hex.decodeHex(loginResult.secretIv))
-                        val password = AES.CBC.decrypt(secretKey, secretIv, Hex.decodeHex(loginResult.password))
-                        val refreshToken = AES.CBC.decrypt(
-                            secretKey, secretIv, Hex.decodeHex(loginResult.refreshToken)
-                        )
-                        loginResult = loginResult.copy(
-                            password = String(password),
-                            refreshToken = String(refreshToken)
-                        )
-                    } catch (e: Exception) {
-                        if (log.isErrorEnabled) {
-                            log.error(e.message, e)
-                        }
-                    }
+        // Use a single-use path known only to the browser that started this login.
+        val callback = "/callback/" + java.util.UUID.randomUUID()
+        httpServer.createContext(callback) { exchange ->
+            exchange.use {
+                val method = exchange.requestMethod
+                val origin = exchange.requestHeaders.getFirst("Origin")
+                if (exchange.requestURI.rawPath != callback || future.isDone ||
+                    origin == null || !origin.startsWith("https://")) {
+                    exchange.sendResponseHeaders(403, -1)
+                    return@createContext
                 }
-
+                exchange.responseHeaders.add("Access-Control-Allow-Origin", origin)
+                if (method == "OPTIONS") {
+                    exchange.responseHeaders.add("Access-Control-Allow-Methods", "POST, OPTIONS")
+                    exchange.responseHeaders.add("Access-Control-Allow-Headers", "Content-Type")
+                    exchange.sendResponseHeaders(204, -1)
+                    return@createContext
+                }
+                if (method != "POST") {
+                    exchange.sendResponseHeaders(405, -1)
+                    return@createContext
+                }
+                val result = try {
+                    val bytes = exchange.requestBody.readNBytes(65537)
+                    require(bytes.size <= 65536)
+                    val input = ohMyJson.decodeFromString<LoginResult>(bytes.decodeToString())
+                    val key = RSA.decrypt(keypair.private, Hex.decodeHex(input.secretKey))
+                    val iv = RSA.decrypt(keypair.private, Hex.decodeHex(input.secretIv))
+                    input.copy(
+                        password = AES.CBC.decrypt(key, iv, Hex.decodeHex(input.password)).decodeToString(),
+                        refreshToken = AES.CBC.decrypt(key, iv, Hex.decodeHex(input.refreshToken)).decodeToString()
+                    )
+                } catch (_: Exception) {
+                    exchange.sendResponseHeaders(400, -1)
+                    return@createContext
+                }
                 val response = "OK".toByteArray()
-                exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
                 exchange.sendResponseHeaders(200, response.size.toLong())
-                exchange.responseBody.use { it.write(response) }
-
-                if (loginResult != null) {
-                    future.complete(loginResult)
-                }
+                exchange.responseBody.use { out -> out.write(response) }
+                future.complete(result)
             }
-            IOUtils.closeQuietly { exchange.close() }
         }
         httpServer.start()
 
         val sb = StringBuilder()
         val redirect = StringBuilder()
-        redirect.append("/device?callback=").append("http://127.0.0.1:${httpServer.address.port}/callback")
+        redirect.append("/device?callback=").append("http://127.0.0.1:${httpServer.address.port}$callback")
         redirect.append("&from=device&publicKey=").append(keypair.public.encoded.toHexString())
         redirect.append("&format=hex&device=termora&device-version=").append(Application.getVersion())
 

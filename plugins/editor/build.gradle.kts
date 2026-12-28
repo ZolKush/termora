@@ -10,10 +10,9 @@ project.version = "0.0.8"
 dependencies {
     testImplementation(kotlin("test"))
     compileOnly(project(":"))
-    implementation("com.fifesoft:rsyntaxtextarea:3.6.2")
-    implementation("com.fifesoft:languagesupport:3.4.0")
-    implementation("com.fifesoft:autocomplete:3.3.2")
+    implementation(libs.rsyntaxtextarea)
+    implementation(libs.languagesupport)
+    implementation(libs.autocomplete)
 }
 
 apply(from = "$rootDir/plugins/common.gradle.kts")
-

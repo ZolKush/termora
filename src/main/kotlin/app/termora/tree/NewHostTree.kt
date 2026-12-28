@@ -892,7 +892,7 @@ class NewHostTree : SimpleTree(), Disposable {
 
     private fun parseFromSecureCRT(folder: HostTreeNode, file: File): List<HostTreeNode> {
         val xPath = XPathFactory.newInstance().newXPath()
-        val db = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        val db = app.termora.SafeXml.builder()
         val doc = db.parse(file)
         val sessionElement = xPath.compile("/VanDyke/key[@name='Sessions']")
             .evaluate(doc, XPathConstants.NODE) as Element? ?: return emptyList()

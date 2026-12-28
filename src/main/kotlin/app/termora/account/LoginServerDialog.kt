@@ -238,7 +238,7 @@ class LoginServerDialog(owner: Window) : DialogWrapper(owner) {
                 return
             }
             val uri = runCatching { URI.create(serverTextField.text) }.getOrNull()
-            val isHttp = uri != null && StringUtils.equalsAnyIgnoreCase(uri.scheme, "http", "https")
+            val isHttp = uri?.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null
             if (serverTextField.text.isBlank() || isHttp.not()) {
                 serverTextField.outline = FlatClientProperties.OUTLINE_ERROR
                 serverTextField.requestFocusInWindow()

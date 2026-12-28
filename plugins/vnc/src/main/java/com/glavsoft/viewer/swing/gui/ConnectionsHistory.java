@@ -123,12 +123,21 @@ public class ConnectionsHistory implements Model {
 		}
 	}
 
+    private static Object readSettings(byte[] bytes) throws IOException, ClassNotFoundException {
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
+            in.setObjectInputFilter(java.io.ObjectInputFilter.Config.createFilter(
+                "maxbytes=8192;maxdepth=8;maxrefs=128;maxarray=256;com.glavsoft.viewer.settings.*;" +
+                "com.glavsoft.rfb.protocol.*;com.glavsoft.rfb.encoding.EncodingType;java.lang.Enum;" +
+                "java.lang.String;java.awt.Dimension;java.util.ArrayList;java.lang.Object;!*"));
+            return in.readObject();
+        }
+    }
+
     private void retrieveUiSettings(Preferences node, ConnectionParams cp) {
         byte[] bytes = node.getByteArray(NODE_UI_SETTINGS, new byte[0]);
         if (bytes.length != 0) {
             try {
-                UiSettingsData settings = (UiSettingsData) (new ObjectInputStream(
-                        new ByteArrayInputStream(bytes))).readObject();
+                UiSettingsData settings = (UiSettingsData) readSettings(bytes);
                 uiSettingsDataMap.put(cp, settings);
                 logger.finest("deserialialize: " + settings);
             } catch (IOException e) {
@@ -143,8 +152,7 @@ public class ConnectionsHistory implements Model {
         byte[] bytes = node.getByteArray(NODE_PROTOCOL_SETTINGS, new byte[0]);
         if (bytes.length != 0) {
             try {
-                ProtocolSettings settings = (ProtocolSettings) (new ObjectInputStream(
-                        new ByteArrayInputStream(bytes))).readObject();
+                ProtocolSettings settings = (ProtocolSettings) readSettings(bytes);
                 protocolSettingsMap.put(cp, settings);
                 logger.finest("deserialialize: " + settings);
             } catch (IOException e) {

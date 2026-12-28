@@ -35,8 +35,6 @@ class ApplicationRunner {
 
     fun run() {
 
-        // 异步初始化
-        val loadPluginThread = Thread.ofVirtual().start { PluginManager.getInstance() }
 
         // 打印系统信息
         printSystemInfo()
@@ -47,9 +45,6 @@ class ApplicationRunner {
         // 加载设置
         loadSettings()
 
-        // 统计
-        enableAnalytics()
-
         // 设置 LAF
         setupLaf()
 
@@ -57,7 +52,7 @@ class ApplicationRunner {
         clearTemporary()
 
         // 等待插件加载完成
-        loadPluginThread.join()
+        PluginManager.getInstance()
 
         // 准备就绪
         for (extension in ExtensionManager.getInstance().getExtensions(ApplicationRunnerExtension::class.java)) {
@@ -368,16 +363,5 @@ class ApplicationRunner {
             exitProcess(1)
         }
     }
-
-    /**
-     * 统计 https://mixpanel.com
-     */
-    private fun enableAnalytics() {
-        if (Application.isUnknownVersion()) {
-            return
-        }
-        MixpanelService.getInstance().push("launch")
-    }
-
 
 }

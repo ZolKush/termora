@@ -47,8 +47,6 @@ public abstract class SshConnectionManager {
     static final String KNOWN_HOSTS = "known_hosts"; // both the key of property node and the name of known hosts file as in openssh agreement
     private static final String[] PRIV_KEY_FILE_NAMES = new String[]{"id_rsa", "id_dsa", "identity" };
     static final String OPENSSH_CONFIG_DIR_NAME = System.getProperty("user.home") + File.separator + ".ssh";
-    private static final String SSH_CONNECTION_MANAGER_IMPLEMENTATION_CLASS_NAME = "com.glavsoft.viewer.swing.ssh.TrileadSsh2ConnectionManager";
-    private static final String SSH_LIB_SOME_CLASS_NAME_FOR_CHECKING = "com.trilead.ssh2.Connection";
     String errorMessage = "";
 	Component parent;
     protected Logger logger;
@@ -58,20 +56,7 @@ public abstract class SshConnectionManager {
     }
 
     public static SshConnectionManager createManager(Component parentWindow) throws ConnectionErrorException {
-//        return new TrileadSsh2ConnectionManager(parent);
-        Throwable ex;
-        try {
-            @SuppressWarnings("unchecked")
-            final Class<SshConnectionManager> managerClass =
-                    (Class<SshConnectionManager>) Class.forName(SSH_CONNECTION_MANAGER_IMPLEMENTATION_CLASS_NAME);
-            final Constructor<SshConnectionManager> constructor = managerClass.getConstructor(JFrame.class);
-            return constructor.newInstance(parentWindow);
-        } catch (ClassNotFoundException | NoSuchMethodException | InstantiationException | InvocationTargetException | IllegalAccessException e) {
-            ex = e;
-        }
-        Logger.getLogger(SshConnectionManager.class.getName())
-            .log(Level.WARNING, "Could not instantiate SshConnectionManager, internal error : " + ex.getMessage(), ex);
-        throw new ConnectionErrorException("Could not create SSH tunnel: internal error.");
+        return new TermoraSshConnectionManager(parentWindow);
     }
 
     public int connect(ConnectionParams connectionParams) throws CancelConnectionException, ConnectionErrorException {
@@ -88,7 +73,7 @@ public abstract class SshConnectionManager {
             }
         }
         initSshEngine();
-        addIdentityFiles();
+
         return makeConnectionAndGetPort(connectionParams);
 	}
 
@@ -148,15 +133,7 @@ public abstract class SshConnectionManager {
 	}
 
     public static boolean checkForSshSupport() {
-        try {
-            Class.forName(SSH_CONNECTION_MANAGER_IMPLEMENTATION_CLASS_NAME);
-            Class.forName(SSH_LIB_SOME_CLASS_NAME_FOR_CHECKING);
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        } catch (NoClassDefFoundError e) {
-            return false;
-        }
+        return true;
     }
 
     public abstract boolean isConnected();

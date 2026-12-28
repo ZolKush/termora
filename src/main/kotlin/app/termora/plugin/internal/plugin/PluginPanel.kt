@@ -20,8 +20,7 @@ import org.apache.commons.net.io.Util
 import org.jdesktop.swingx.JXLabel
 import org.slf4j.LoggerFactory
 import java.awt.Dimension
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import app.termora.plugin.PluginFiles
 import javax.swing.*
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.round
@@ -185,13 +184,6 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
                 }
             }
 
-            MixpanelService.getInstance().push(
-                "uninstall-plugin", mapOf(
-                    "pluginName" to descriptor.plugin.getName(),
-                    "pluginVersion" to descriptor.version.toString(),
-                )
-            )
-
             // 询问是否重启
             TermoraRestarter.getInstance().scheduleRestart(owner)
         } else {
@@ -233,13 +225,6 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
                         }
                     }
                 }, button == updateButton)
-
-                MixpanelService.getInstance().push(
-                    "${if (button == installButton) "install" else "update"}-plugin", mapOf(
-                        "pluginName" to descriptor.plugin.getName(),
-                        "pluginVersion" to descriptor.version.toString(),
-                    )
-                )
 
                 withContext(Dispatchers.Swing) {
                     installed.add(descriptor.id)
@@ -301,6 +286,7 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
             .url(descriptor.downloadUrl)
             .get()
             .build()
+        require(request.url.isHttps)
         val response = Application.httpClient.newCall(request).execute()
         if (response.isSuccessful.not()) {
             IOUtils.closeQuietly(response)
@@ -315,77 +301,35 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
             throw ResponseException(response.code, response)
         }
 
-        val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1
-
-        val tempFile = FileUtils.getFile(Application.getTemporaryDir(), randomUUID())
-
-        tempFile.outputStream().use { fos ->
+        val dir = Application.createSubTemporaryDir("download-").toFile()
+        try {
+            val archive = dir.resolve("plugin.zip")
             response.use { resp ->
-                val body = resp.body ?: throw ResponseException(response.code, resp)
-                body.byteStream().use { input ->
-                    Util.copyStream(
-                        input,
-                        fos,
-                        Util.DEFAULT_COPY_BUFFER_SIZE,
-                        contentLength, listener
-                    )
-                }
-            }
-        }
-
-        // 验证签名
-        val signature = tempFile.inputStream()
-            .use { Ed25519.verify(publicKey, it, Base64.decodeBase64(descriptor.signature)) }
-
-        // 如果签名认证失败，那么提示用户有风险
-        if (signature.not()) {
-            val stillInstall = withContext(Dispatchers.Swing) {
-                OptionPane.showConfirmDialog(
-                    owner,
-                    I18n.getString(
-                        "termora.settings.plugin.install-from-disk-warning",
-                        descriptor.plugin.getName()
-                    ),
-                    optionType = JOptionPane.OK_CANCEL_OPTION,
-                    messageType = JOptionPane.WARNING_MESSAGE,
-                    options = arrayOf(
-                        I18n.getString("termora.settings.plugin.install"),
-                        I18n.getString("termora.cancel")
-                    ),
-                    initialValue = I18n.getString("termora.settings.plugin.install")
-                ) == JOptionPane.OK_OPTION
-            }
-            if (stillInstall.not()) throw UserCancelException()
-        }
-
-
-        var pluginDirectory = FileUtils.getFile(PluginManager.getInstance().getPluginDirectory(), descriptor.id)
-        if (updated) {
-            pluginDirectory = FileUtils.getFile(pluginDirectory, "updated")
-        }
-        if (pluginDirectory.exists()) {
-            FileUtils.deleteQuietly(pluginDirectory)
-        }
-        FileUtils.forceMkdir(pluginDirectory)
-
-
-        tempFile.inputStream().use { input ->
-            ZipInputStream(input).use { zis ->
-                var zipEntry: ZipEntry? = zis.getNextEntry()
-                while (zipEntry != null) {
-                    val file = FileUtils.getFile(pluginDirectory, zipEntry.name)
-                    if (zipEntry.isDirectory) {
-                        FileUtils.forceMkdir(file)
-                    } else {
-                        file.outputStream().use { output -> zis.copyTo(output) }
+                val total = resp.body.contentLength()
+                require(total <= PluginFiles.MAX_BYTES)
+                val input = resp.body.byteStream()
+                var count = 0L
+                val buffer = ByteArray(32768)
+                archive.outputStream().use { output ->
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        count += n
+                        require(count <= PluginFiles.MAX_BYTES)
+                        output.write(buffer, 0, n)
+                        if (total > 0) listener.bytesTransferred(count, n, total)
                     }
-                    zipEntry = zis.getNextEntry()
                 }
             }
+            check(archive.inputStream().use {
+                Ed25519.verify(publicKey, it, java.util.Base64.getDecoder().decode(descriptor.signature))
+            }) { "Invalid plugin signature" }
+            val folder = dir.resolve("payload").apply { mkdir() }
+            PluginFiles.extract(archive, folder)
+            PluginFiles.install(folder, descriptor.id, descriptor.version.toString())
+        } finally {
+            FileUtils.deleteQuietly(dir)
         }
-
-        FileUtils.deleteQuietly(tempFile)
-
     }
 
     private class UserCancelException : RuntimeException()

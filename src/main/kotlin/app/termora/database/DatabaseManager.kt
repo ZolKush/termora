@@ -2,22 +2,14 @@ package app.termora.database
 
 import app.termora.*
 import app.termora.Application.ohMyJson
-import app.termora.account.Account
-import app.termora.account.AccountExtension
 import app.termora.account.AccountManager
-import app.termora.account.AccountOwner
 import app.termora.database.Data.Companion.toData
-import app.termora.highlight.KeywordHighlightManager
-import app.termora.keymap.KeymapManager
-import app.termora.keymgr.KeyManager
-import app.termora.macro.MacroManager
-import app.termora.plugin.internal.extension.DynamicExtensionHandler
-import app.termora.snippet.SnippetManager
 import app.termora.terminal.CursorStyle
 import org.apache.commons.io.FileUtils
 import org.apache.commons.lang3.StringUtils
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -72,36 +64,28 @@ class DatabaseManager private constructor() : Disposable {
         }
 
         // 获取密钥信息
-        transaction(database) { DatabaseSecret.getInstance(database) }
+        DatabaseSecret.getInstance(database)
 
         // 设置数据库版本号，便于后续升级
-        if (isExists.not()) {
+        run {
             transaction(database) {
                 // 创建数据库
                 SchemaUtils.create(DataEntity, SettingEntity)
-                @Suppress("SqlNoDataSourceInspection")
-                exec("PRAGMA db_version = 1", explicitStatementType = StatementType.UPDATE)
+
             }
         }
 
         // 异步初始化
         Thread.ofVirtual().start { map.putAll(getSettings()); }
 
-        // 注册动态扩展
-        registerDynamicExtensions()
 
     }
 
-    private fun registerDynamicExtensions() {
-        // 负责清理或转移数据，如果从本地用户切换到云端用户，那么把本地用户的数据复制到云端用户下，然后本地用户数据清除
-        DynamicExtensionHandler.getInstance().register(AccountExtension::class.java, AccountDataTransferExtension())
-            .let { Disposer.register(this, it) }
-
-
-        // 用户团队变更
-        DynamicExtensionHandler.getInstance().register(AccountExtension::class.java, AccountTeamChangedExtension())
-            .let { Disposer.register(this, it) }
+    /** Called by the 1.x migration plugin before opening the legacy database. */
+    fun backupBeforeMigration() {
+        ProfileBackup.current.beforeMigration(DatabaseSecret.getInstance().password)
     }
+
 
     /**
      * 返回本地所有用户的数据，调用者需要过滤具体用户
@@ -191,6 +175,9 @@ class DatabaseManager private constructor() : Disposable {
                 val query = DataEntity.selectAll()
                     .where { (DataEntity.type eq type.dataType()) and (DataEntity.deleted.eq(false)) }
 
+                // Retain data across sign-out, but never mix accounts in the active profile.
+                val owners = accountManager.getOwnerIds() + setOf("", "0")
+                query.andWhere { DataEntity.ownerId inList owners }
                 if (ownerId.isNotBlank()) {
                     query.andWhere { DataEntity.ownerId eq ownerId }
                 }
@@ -350,146 +337,6 @@ class DatabaseManager private constructor() : Disposable {
         }
     }
 
-
-    private inner class AccountDataTransferExtension : AccountExtension {
-        override fun onAccountChanged(oldAccount: Account, newAccount: Account) {
-            if (oldAccount.isLocally && newAccount.isLocally) {
-                return
-            }
-
-            if (oldAccount.id == newAccount.id) {
-                return
-            }
-
-            // 如果之前是本地用户，现在是云端用户，那么把之前的数据复制一份到云端用户
-            // 复制到云端之后就可以删除本地数据了
-            if (oldAccount.isLocally && newAccount.isLocally.not()) {
-                transferData(newAccount)
-            }
-
-            // 如果之前是云端用户，退出登录了要删除本地数据
-            if (oldAccount.isLocally.not()) {
-                lock.withLock {
-                    transaction(database) {
-                        // 删除用户的数据
-                        DataEntity.deleteWhere {
-                            DataEntity.ownerId.eq(oldAccount.id) and (DataEntity.ownerType.eq(OwnerType.User.name))
-                        }
-                        // 删除团队的数据
-                        for (team in oldAccount.teams) {
-                            DataEntity.deleteWhere {
-                                DataEntity.ownerId.eq(team.id) and (DataEntity.ownerType.eq(OwnerType.Team.name))
-                            }
-                        }
-                        DatabaseChangedExtension.fireDataChanged(
-                            StringUtils.EMPTY,
-                            StringUtils.EMPTY,
-                            DatabaseChangedExtension.Action.Removed
-                        )
-                    }
-                }
-            }
-        }
-
-        private fun silentDelete(id: String) {
-            lock.withLock {
-                transaction(database) {
-                    DataEntity.deleteWhere { DataEntity.id.eq(id) }
-                }
-            }
-        }
-
-        private fun transferData(account: Account) {
-            val hostManager = HostManager.getInstance()
-            val snippetManager = SnippetManager.getInstance()
-            val macroManager = MacroManager.getInstance()
-            val keymapManager = KeymapManager.getInstance()
-            val keyManager = KeyManager.getInstance()
-            val highlightManager = KeywordHighlightManager.getInstance()
-            val accountOwner = AccountOwner(
-                id = account.id,
-                name = account.email,
-                type = OwnerType.User,
-                role = StringUtils.EMPTY,
-            )
-
-            for (host in hostManager.hosts()) {
-                // 已经删除，则忽略
-                if (host.deleted) continue
-                // 不是用户数据，那么忽略
-                if (host.ownerType.isNotBlank() && host.ownerType != OwnerType.User.name) continue
-                // 不是本地用户数据，那么忽略
-                if (AccountManager.isLocally(host.ownerId).not()) continue
-                // 先删除，因为 ID 没有改变，改变的只是 owner 信息
-                silentDelete(host.id)
-                hostManager.addHost(host.copy(ownerId = accountOwner.id, ownerType = accountOwner.type.name))
-            }
-
-            for (snippet in snippetManager.snippets()) {
-                if (snippet.deleted) continue
-                silentDelete(snippet.id)
-                snippetManager.addSnippet(snippet)
-            }
-
-            for (macro in macroManager.getMacros()) {
-                silentDelete(macro.id)
-                macroManager.addMacro(macro)
-            }
-
-            for (keymap in keymapManager.getKeymaps()) {
-                silentDelete(keymap.id)
-                keymapManager.addKeymap(keymap)
-            }
-
-            for (keypair in keyManager.getOhKeyPairs()) {
-                silentDelete(keypair.id)
-                keyManager.addOhKeyPair(keypair, accountOwner)
-            }
-
-            for (e in highlightManager.getKeywordHighlights()) {
-                silentDelete(e.id)
-                highlightManager.addKeywordHighlight(e, accountOwner)
-            }
-
-        }
-
-        override fun ordered(): Long {
-            return 0
-        }
-
-    }
-
-    private inner class AccountTeamChangedExtension : AccountExtension {
-
-        override fun onAccountChanged(oldAccount: Account, newAccount: Account) {
-            if (oldAccount.isLocally && newAccount.isLocally) {
-                return
-            }
-
-            // 如果团队变更，那么删除所有旧的团队数据，静默删除
-            if (oldAccount.id == newAccount.id) {
-                if (oldAccount.teams != newAccount.teams) {
-                    for (team in oldAccount.teams) {
-                        lock.withLock {
-                            transaction(database) {
-                                DataEntity.deleteWhere {
-                                    DataEntity.ownerId.eq(team.id) and (DataEntity.ownerType.eq(
-                                        OwnerType.Team.name
-                                    ))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-        }
-
-        override fun ordered(): Long {
-            return -1
-        }
-
-    }
 
     abstract class IProperties(
         private val databaseManager: DatabaseManager,

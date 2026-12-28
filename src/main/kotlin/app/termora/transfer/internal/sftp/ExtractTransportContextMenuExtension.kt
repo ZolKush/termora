@@ -110,11 +110,11 @@ internal class ExtractTransportContextMenuExtension private constructor() : Tran
             if (end) return 0
 
             val command = StringBuilder()
-            command.append("cd '${workdir.absolutePathString()}'")
+            command.append("cd ${shellArgument(workdir.absolutePathString())}")
             command.append(" && ")
 
             if (mode == CompressMode.TarGz || mode == CompressMode.Tar) {
-                command.append(" mkdir -p '${target.absolutePathString()}' ")
+                command.append(" mkdir -p ${shellArgument(target.absolutePathString())} ")
                 command.append(" && ")
 
                 command.append(" tar ")
@@ -124,16 +124,16 @@ internal class ExtractTransportContextMenuExtension private constructor() : Tran
                     command.append(" -zxf ")
                 }
 
-                command.append(" '${source().absolutePathString()}' ")
-                command.append(" -C '${target.absolutePathString()}' ")
+                command.append(" ${shellArgument(source().absolutePathString())} ")
+                command.append(" -C ${shellArgument(target.absolutePathString())} ")
             } else if (mode == CompressMode.Zip) {
                 command.append(" unzip -o -q ")
-                command.append(" '${source().absolutePathString()}' ")
-                command.append(" -d '${target.absolutePathString()}' ")
+                command.append(" ${shellArgument(source().absolutePathString())} ")
+                command.append(" -d ${shellArgument(target.absolutePathString())} ")
             } else if (mode == CompressMode.SevenZ) {
                 command.append(" 7z x ")
-                command.append(" '${source().absolutePathString()}' ")
-                command.append(" -o'${target.absolutePathString()}' -y > /dev/null")
+                command.append(" ${shellArgument(source().absolutePathString())} ")
+                command.append(" -o${shellArgument(target.absolutePathString())} -y > /dev/null")
             }
 
             fileSystem.clientSession.executeRemoteCommand(command.toString(), System.out, Charsets.UTF_8)

@@ -10,7 +10,6 @@ internal class SFTPPlugin : InternalPlugin() {
     init {
         support.addExtension(ProtocolProviderExtension::class.java) { SFTPProtocolProviderExtension.instance }
         support.addExtension(FrameExtension::class.java) { SFTPFrameExtension.instance }
-        support.addExtension(TransportContextMenuExtension::class.java) { RmrfTransportContextMenuExtension.instance }
         support.addExtension(TransportContextMenuExtension::class.java) { CompressTransportContextMenuExtension.instance }
         support.addExtension(TransportContextMenuExtension::class.java) { ExtractTransportContextMenuExtension.instance }
     }

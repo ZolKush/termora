@@ -68,7 +68,7 @@ class PtyConnectorFactory : Disposable {
         }
 
         if (log.isDebugEnabled) {
-            log.debug("command: {} , envs: {}", commands.joinToString(" "), envs)
+            log.debug("Starting PTY with {} arguments", commands.size)
         }
 
         val ptyProcess = PtyProcessBuilder(commands)

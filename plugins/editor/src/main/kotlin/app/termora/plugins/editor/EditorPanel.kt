@@ -278,7 +278,7 @@ class EditorPanel(private val window: JFrame, private val file: File) : JPanel(B
             }
         } else if (textArea.syntaxEditingStyle == SyntaxConstants.SYNTAX_STYLE_XML) {
             runCatching {
-                val document = SAXReader().read(StringReader(textArea.text))
+                val document = app.termora.SafeXml.reader().read(StringReader(textArea.text))
                 val sw = StringWriter()
                 val writer = XMLWriter(sw, OutputFormat.createPrettyPrint())
                 writer.write(document)

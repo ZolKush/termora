@@ -425,7 +425,7 @@ class SettingsOptionsPane : OptionsPane() {
                 .add(languageComboBox).xy(3, rows)
                 .add(Hyperlink(object : AnAction(I18n.getString("termora.settings.appearance.i-want-to-translate")) {
                     override fun actionPerformed(evt: AnActionEvent) {
-                        Application.browse(URI.create("https://github.com/TermoraDev/termora/tree/main/src/main/resources/i18n"))
+                        Application.browse(URI.create("https://github.com/ZolKush/termora/tree/main/src/main/resources/i18n"))
                     }
                 })).xy(5, rows).apply { rows += step }
 
@@ -975,7 +975,7 @@ class SettingsOptionsPane : OptionsPane() {
             var rows = 1
             val step = 2
 
-            val branch = if (Application.isUnknownVersion()) "main" else Application.getVersion()
+            val branch = if (Application.isUnknownVersion()) "2.x" else Application.getVersion()
 
             val builder = FormBuilder.create().padding("$FORM_MARGIN, $FORM_MARGIN, $FORM_MARGIN, $FORM_MARGIN")
                 .layout(layout).debug(false)
@@ -986,16 +986,16 @@ class SettingsOptionsPane : OptionsPane() {
                 .add("${I18n.getString("termora.settings.about.source")}:").xy(1, rows)
                 .add(
                     createHyperlink(
-                        "https://github.com/TermoraDev/termora/tree/${branch}",
-                        "https://github.com/TermoraDev/termora",
+                        "https://github.com/ZolKush/termora/tree/${branch}",
+                        "https://github.com/ZolKush/termora",
                     )
                 ).xy(3, rows).apply { rows += step }
                 .add("${I18n.getString("termora.settings.about.issue")}:").xy(1, rows)
-                .add(createHyperlink("https://github.com/TermoraDev/termora/issues")).xy(3, rows).apply { rows += step }
+                .add(createHyperlink("https://github.com/ZolKush/termora/issues")).xy(3, rows).apply { rows += step }
                 .add("${I18n.getString("termora.settings.about.third-party")}:").xy(1, rows)
                 .add(
                     createHyperlink(
-                        "https://github.com/TermoraDev/termora/blob/${branch}/THIRDPARTY",
+                        "https://github.com/ZolKush/termora/blob/${branch}/THIRDPARTY",
                         "Open-source software"
                     )
                 ).xy(3, rows).apply { rows += step }

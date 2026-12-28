@@ -160,67 +160,46 @@ object SshClients {
      * 打开一个会话
      */
     fun openSession(host: Host, client: SshClient): ClientSession {
-        val h = hostManager.getHost(host.id) ?: host
+        val h = (client as? MyJGitSshClient)?.destination ?: host
+        require(h.id == host.id) { "SSH client belongs to another host" }
+        return connectRoute(h, client, if (h.options.jumpHosts.isEmpty()) emptyMap() else hostManager.hosts().associateBy { it.id })
+    }
 
+    internal fun connectRoute(h: Host, client: SshClient, hosts: Map<String, Host>): ClientSession {
         // 如果没有跳板机直接连接
         if (h.options.jumpHosts.isEmpty()) {
             return doOpenSession(h, client)
         }
 
-        val jumpHosts = mutableListOf<Host>()
-        val hosts = HostManager.Companion.getInstance().hosts().associateBy { it.id }
-        for (jumpHostId in h.options.jumpHosts) {
-            val e = hosts[jumpHostId]
-            if (e == null) {
-                if (log.isWarnEnabled) {
-                    log.warn("Failed to find jump host: $jumpHostId")
+        val route = h.options.jumpHosts.map { requireNotNull(hosts[it]) { "Missing jump host" } } + h
+        val hops = mutableListOf<SshClient>()
+        try {
+            var endpoint: SshdSocketAddress? = null
+            for ((i, original) in route.withIndex()) {
+                // A separate client prevents compatibility settings and agent credentials leaking across hops.
+                val current = if (i == route.lastIndex) client else {
+                    val hop = newClient(original, true, client.properties["owner"] as? Window)
+                    hops.add(hop)
+                    hop
                 }
-                continue
-            }
-            jumpHosts.add(e)
-        }
-
-        // 最后一跳是目标机器
-        jumpHosts.add(h)
-
-        val sessions = mutableListOf<ClientSession>()
-        for (i in 0 until jumpHosts.size) {
-            val currentHost = jumpHosts[i]
-            sessions.add(doOpenSession(currentHost, client, i != 0))
-
-            // 如果有下一跳
-            if (i < jumpHosts.size - 1) {
-                val nextHost = jumpHosts[i + 1]
-                // 通过 currentHost 的 Session 将远程端口映射到本地
-                val address = sessions.last().startLocalPortForwarding(
-                    SshdSocketAddress.LOCALHOST_ADDRESS,
-                    SshdSocketAddress(nextHost.host, nextHost.port),
-                )
-                if (log.isInfoEnabled) {
-                    log.info("jump host: ${currentHost.host}:${currentHost.port} , next host: ${nextHost.host}:${nextHost.port} , local address: ${address.hostName}:${address.port}")
+                val address = endpoint
+                val routed = if (address == null) original else original.copy(host = address.hostName, port = address.port)
+                val session = doOpenSession(routed, current, address != null)
+                if (i == route.lastIndex) {
+                    session.addCloseFutureListener { hops.asReversed().forEach { it.close(true) } }
+                    return session
                 }
-                // 映射完毕之后修改Host和端口
-                jumpHosts[i + 1] =
-                    nextHost.copy(host = address.hostName, port = address.port)
+                val next = route[i + 1]
+                endpoint = session.startLocalPortForwarding(SshdSocketAddress.LOCALHOST_ADDRESS,
+                    SshdSocketAddress(next.host, next.port))
             }
+            error("Empty SSH route")
+        } catch (e: Throwable) {
+            hops.asReversed().forEach { it.close(true) }
+            throw e
         }
-
-        return sessions.last()
     }
 
-    fun isMiddleware(session: ClientSession): Boolean {
-        if (session is JGitClientSession) {
-            if (session.hostConfigEntry.properties["Middleware"]?.toBoolean() == true) {
-                return true
-            }
-        }
-        return false
-    }
-
-
-    /**
-     * @param middleware 如果为 true 表示是跳板
-     */
     private fun doOpenSession(host: Host, client: SshClient, middleware: Boolean = false): ClientSession {
         val entry = HostConfigEntry()
         entry.port = host.port
@@ -228,9 +207,6 @@ object SshClients {
         entry.hostName = host.host
         entry.setProperty("Middleware", middleware.toString())
         entry.setProperty("Host", host.id)
-
-        // 设置代理
-//        configureProxy(entry, host, client)
 
         // ssh-agent
         if (host.authentication.type == AuthenticationType.SSHAgent) {
@@ -276,6 +252,7 @@ object SshClients {
                 throw SshException("Authentication failed")
             }
         } catch (e: Exception) {
+            session.close(true)
             if (e !is SshException || e.disconnectCode != org.apache.sshd.common.SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE) throw e
             val owner = client.properties["owner"] as Window? ?: throw e
             val askUserInfo = ask(host, entry, owner) ?: throw e
@@ -284,7 +261,7 @@ object SshClients {
                 host.copy(
                     authentication = askUserInfo.authentication,
                     username = askUserInfo.username
-                ), client
+                ), client, middleware
             )
         }
 
@@ -331,32 +308,25 @@ object SshClients {
 
     fun openClient(host: Host, owner: Window): SshClient {
         val h = hostManager.getHost(host.id) ?: host
-        val client = openClient(h)
-        client.userInteraction = TerminalUserInteraction(owner)
-        client.serverKeyVerifier = DialogServerKeyVerifier(owner)
-        client.properties["owner"] = owner
-        return client
+        return newClient(h, host.tunnelings.isNotEmpty(), owner)
     }
 
-    /**
-     * 打开一个客户端
-     */
-    fun openClient(host: Host): SshClient {
+    fun openClient(host: Host): SshClient = newClient(host, false, null)
+
+    private fun newClient(host: Host, forwarding: Boolean, owner: Window?): SshClient {
         val builder = ClientBuilder.builder()
         builder.globalRequestHandlers(listOf(KeepAliveHandler.INSTANCE))
-            .factory { MyJGitSshClient() }
+            .factory { MyJGitSshClient(host) }
 
-        val keyExchangeFactories = ClientBuilder.setUpDefaultKeyExchanges(true).toMutableList()
-
-        // https://github.com/TermoraDev/termora/issues/123
+        val legacy = host.options.extras["legacySsh"].toBoolean()
+        val keyExchangeFactories = ClientBuilder.setUpDefaultKeyExchanges(true)
+            .filterNot { it.name.endsWith("-sha1") }.toMutableList()
         @Suppress("DEPRECATION")
-        keyExchangeFactories.addAll(
-            listOf(
-                DHGClient.newFactory(BuiltinDHFactories.dhg1),
-                DHGClient.newFactory(BuiltinDHFactories.dhg14),
-                DHGClient.newFactory(BuiltinDHFactories.dhgex),
-            )
-        )
+        if (legacy) {
+            for (method in listOf(BuiltinDHFactories.dhg14, BuiltinDHFactories.dhgex, BuiltinDHFactories.dhg1)) {
+                keyExchangeFactories.add(DHGClient.newFactory(method))
+            }
+        }
         builder.keyExchangeFactories(keyExchangeFactories)
 
         val compressionFactories = ClientBuilder.setUpDefaultCompressionFactories(true).toMutableList()
@@ -370,14 +340,13 @@ object SshClients {
         }
         builder.compressionFactories(compressionFactories)
 
-        val signatureFactories = ClientBuilder.setUpDefaultSignatureFactories(true).toMutableList()
-        for (signature in BuiltinSignatures.entries) {
-            if (signatureFactories.contains(signature)) continue
-            signatureFactories.add(signature)
-        }
+        val signatureFactories = ClientBuilder.setUpDefaultSignatureFactories(true)
+            .filterNot { it.name.startsWith("ssh-dss") || it.name == "ssh-rsa" || it.name.startsWith("ssh-rsa-cert") }
+            .toMutableList()
+        if (legacy) signatureFactories.add(BuiltinSignatures.rsa)
         builder.signatureFactories(signatureFactories)
 
-        if (host.tunnelings.isEmpty() && host.options.jumpHosts.isEmpty()) {
+        if (!forwarding && host.tunnelings.isEmpty() && host.options.jumpHosts.isEmpty()) {
             builder.forwardingFilter(RejectAllForwardingFilter.INSTANCE)
         } else {
             builder.forwardingFilter(AcceptAllForwardingFilter.INSTANCE)
@@ -428,7 +397,12 @@ object SshClients {
         val timeout = Duration.ofSeconds(host.options.extras["timeout"]?.toLongOrNull() ?: 60)
 
         CoreModuleProperties.HEARTBEAT_INTERVAL.set(sshClient, Duration.ofSeconds(heartbeatInterval.toLong()))
-        CoreModuleProperties.ALLOW_DHG1_KEX_FALLBACK.set(sshClient, true)
+        CoreModuleProperties.ALLOW_DHG1_KEX_FALLBACK.set(sshClient, legacy)
+        sshClient.serverKeyVerifier = DialogServerKeyVerifier(owner, host)
+        if (owner != null) {
+            sshClient.userInteraction = TerminalUserInteraction(owner)
+            sshClient.properties["owner"] = owner
+        }
         CoreModuleProperties.IO_CONNECT_TIMEOUT.set(sshClient, timeout)
 
         sshClient.setKeyPasswordProviderFactory { IdentityPasswordProvider(CredentialsProvider.getDefault()) }
@@ -467,13 +441,21 @@ object SshClients {
         return ref.get()
     }
 
-    private class MyDialogServerKeyVerifier(private val owner: Window) : ServerKeyVerifier, ModifiedServerKeyAcceptor {
+    private class MyDialogServerKeyVerifier(private val owner: Window?) : ServerKeyVerifier, ModifiedServerKeyAcceptor {
         override fun verifyServerKey(
             clientSession: ClientSession,
             remoteAddress: SocketAddress,
             serverKey: PublicKey
         ): Boolean {
-            return true
+            if (owner == null) return false
+            val accepted = AtomicBoolean(false)
+            val ask = Runnable {
+                val message = I18n.getString("termora.ssh.first-key", remoteAddress.toString(), KeyUtils.getFingerPrint(serverKey))
+                accepted.set(JOptionPane.showOptionDialog(owner, message, "SSH", JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE, null, arrayOf("Trust", "Cancel"), "Cancel") == 0)
+            }
+            if (SwingUtilities.isEventDispatchThread()) ask.run() else SwingUtilities.invokeAndWait(ask)
+            return accepted.get()
         }
 
         override fun acceptModifiedServerKey(
@@ -483,6 +465,7 @@ object SshClients {
             expected: PublicKey?,
             actual: PublicKey?
         ): Boolean {
+            if (owner == null) return false
             val result = AtomicBoolean(false)
             SwingUtilities.invokeAndWait { result.set(ask(remoteAddress, expected, actual) == JOptionPane.OK_OPTION) }
             return result.get()
@@ -544,14 +527,16 @@ object SshClients {
                 panel,
                 "SSH Security Warning",
                 messageType = JOptionPane.WARNING_MESSAGE,
-                optionType = JOptionPane.OK_CANCEL_OPTION
+                optionType = JOptionPane.OK_CANCEL_OPTION,
+                options = arrayOf("Trust", "Cancel"),
+                initialValue = "Cancel"
             )
 
         }
     }
 
     private class DialogServerKeyVerifier(
-        owner: Window,
+        owner: Window?, host: Host,
     ) : KnownHostsServerKeyVerifier(
         MyDialogServerKeyVerifier(owner),
         Paths.get(Application.getBaseDataDir().absolutePath, "known_hosts")
@@ -560,25 +545,17 @@ object SshClients {
             modifiedServerKeyAcceptor = delegateVerifier as ModifiedServerKeyAcceptor
         }
 
-        override fun updateKnownHostsFile(
-            clientSession: ClientSession?,
-            remoteAddress: SocketAddress?,
-            serverKey: PublicKey?,
-            file: Path?,
-            knownHosts: Collection<HostEntryPair?>?
-        ): KnownHostEntry? {
-            if (clientSession is JGitClientSession) {
-                if (isMiddleware(clientSession)) {
-                    return null
-                }
-            }
-            return super.updateKnownHostsFile(clientSession, remoteAddress, serverKey, file, knownHosts)
-        }
+        private val endpoint = InetSocketAddress.createUnresolved(host.host, host.port)
+
+        override fun verifyServerKey(session: ClientSession, remoteAddress: SocketAddress, serverKey: PublicKey): Boolean =
+            super.verifyServerKey(session, endpoint, serverKey)
+
+        override fun resolveHostNetworkIdentities(session: ClientSession, remoteAddress: SocketAddress):
+            Collection<SshdSocketAddress> = listOf(SshdSocketAddress(endpoint.hostString, endpoint.port))
     }
 
-
     @Suppress("UNCHECKED_CAST")
-    private class MyJGitSshClient : JGitSshClient() {
+    private class MyJGitSshClient(val destination: Host) : JGitSshClient() {
         companion object {
             private val HOST_CONFIG_ENTRY: AttributeRepository.AttributeKey<HostConfigEntry> by lazy {
                 JGitSshClient::class.java.getDeclaredField("HOST_CONFIG_ENTRY").apply { isAccessible = true }
@@ -679,11 +656,8 @@ object SshClients {
             ): IoConnectFuture {
                 var tAddress = targetAddress
                 val entry = context?.getAttribute(HOST_CONFIG_ENTRY)
-                if (entry != null) {
-                    val host = hostManager.getHost(entry.getProperty("Host") ?: StringUtils.EMPTY)
-                    if (host != null) {
-                        tAddress = configureProxy(entry, host, tAddress)
-                    }
+                if (entry != null && !entry.getProperty("Middleware").toBoolean()) {
+                    tAddress = configureProxy(entry, sshClient.destination, tAddress)
                 }
                 return ioConnector.connect(tAddress, context, localAddress)
             }
@@ -695,7 +669,6 @@ object SshClients {
             ): SocketAddress {
                 if (host.proxy.type == ProxyType.No) return targetAddress
                 val address = targetAddress as? InetSocketAddress ?: return targetAddress
-                if (address.hostString == (SshdSocketAddress.LOCALHOST_IPV4)) return targetAddress
 
                 // 获取代理连接器
                 val clientProxyConnector = getClientProxyConnector(host, address) ?: return targetAddress

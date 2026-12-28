@@ -12,7 +12,6 @@ import app.termora.plugin.internal.rdp.RDPInternalPlugin
 import app.termora.plugin.internal.sftppty.SFTPPtyInternalPlugin
 import app.termora.plugin.internal.ssh.SSHInternalPlugin
 import app.termora.plugin.internal.telnet.TelnetInternalPlugin
-import app.termora.plugin.internal.updater.UpdaterPlugin
 import app.termora.plugin.internal.wsl.WSLInternalPlugin
 import app.termora.swingCoroutineScope
 import app.termora.terminal.panel.vw.FloatingToolbarPlugin
@@ -110,8 +109,6 @@ internal class PluginManager private constructor() {
         plugins.add(PluginDescriptor(AccountPlugin(), origin = PluginOrigin.Internal, version = version))
         // badge plugin
         plugins.add(PluginDescriptor(BadgePlugin(), origin = PluginOrigin.Internal, version = version))
-        // update plugin
-        plugins.add(PluginDescriptor(UpdaterPlugin(), origin = PluginOrigin.Internal, version = version))
         // frame plugin
         plugins.add(PluginDescriptor(FramePlugin(), origin = PluginOrigin.Internal, version = version))
 
@@ -161,6 +158,7 @@ internal class PluginManager private constructor() {
 
     private fun loadPlugin(file: File, origin: PluginOrigin) {
 
+        require(PluginFiles.validId(file.name) && !java.nio.file.Files.isSymbolicLink(file.toPath()))
         // 如果有卸载标识，那么忽略
         val uninstalledFile = FileUtils.getFile(file, "uninstalled")
         if (uninstalledFile.exists()) {
@@ -170,9 +168,11 @@ internal class PluginManager private constructor() {
 
         // 如果存在更新文件夹，那么需要更新
         val updatedFile = FileUtils.getFile(file, "updated")
+        require(!java.nio.file.Files.isSymbolicLink(updatedFile.toPath()))
         val updatedFiles = updatedFile.listFiles { it.isFile } ?: emptyArray()
         if (updatedFile.exists()) {
             if (updatedFiles.isNotEmpty()) {
+                if (origin == PluginOrigin.External && !PluginFiles.approved(file.name, updatedFile)) return
                 for (item in file.listFiles { it.isFile } ?: emptyArray()) {
                     FileUtils.deleteQuietly(item)
                 }
@@ -189,6 +189,7 @@ internal class PluginManager private constructor() {
             FileFilterUtils.falseFileFilter()
         )
         if (jars.isEmpty()) return
+        if (origin == PluginOrigin.External && !PluginFiles.approved(file.name, file)) return
         val loader = PluginClassLoader(jars.toTypedArray())
 
         for (e in loader.findResources("META-INF/plugin.xml")) {

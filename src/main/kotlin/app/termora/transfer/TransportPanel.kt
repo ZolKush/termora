@@ -1175,8 +1175,6 @@ internal open class TransportPanel(
                 val source = files.first().first
                 val target = source.parent.resolve(e.source.toString())
                 processPath(e.source.toString()) { source.moveTo(target) }
-            } else if (actionCommand == TransportPopupMenu.ActionCommand.Rmrf) {
-                internalTransferManager.addTransfer(files, InternalTransferManager.TransferMode.Rmrf)
             } else if (actionCommand == TransportPopupMenu.ActionCommand.Reconnect) {
                 // reload now
                 reload()

@@ -12,12 +12,10 @@ import org.apache.commons.io.FileUtils
 import org.apache.commons.io.IOUtils
 import org.apache.commons.lang3.StringUtils
 import org.apache.commons.lang3.SystemUtils
-import org.apache.sshd.client.ClientBuilder
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter
 import org.apache.sshd.common.util.net.SshdSocketAddress
-import java.awt.event.KeyEvent
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -30,7 +28,6 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
     private val tempFiles = mutableListOf<Path>()
     private var sshClient: SshClient? = null
     private var sshSession: ClientSession? = null
-    private var lastPasswordReporterDataListener: PasswordReporterDataListener? = null
     private val sftpCommand get() = DatabaseManager.getInstance().sftp.sftpCommand
     private val defaultDirectory get() = DatabaseManager.getInstance().sftp.defaultDirectory
     private val owner get() = SwingUtilities.getWindowAncestor(terminalPanel)
@@ -84,43 +81,20 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
         }
 
 
+        val knownHosts = File(Application.getBaseDataDir(), "known_hosts")
+        commands.addAll(listOf("-o", "UserKnownHostsFile=\"${knownHosts.absolutePath.replace('\\', '/')}\"",
+            "-o", "StrictHostKeyChecking=ask", "-o", "Compression=yes"))
         if (useJumpHosts) {
-            // 打开通道后忽略 key 检查
-            commands.add("-o")
-            commands.add("StrictHostKeyChecking=no")
-
-            // 不保存 known_hosts
-            commands.add("-o")
-            commands.add("UserKnownHostsFile=${if (SystemInfo.isWindows) "NUL" else "/dev/null"}")
-        } else {
-            // known_hosts
-            commands.add("-o")
-            commands.add("UserKnownHostsFile=${File(Application.getBaseDataDir(), "known_hosts").absolutePath}")
+            val original = this.host
+            require(original.host.none { it.isWhitespace() || it.isISOControl() || it == '"' })
+            val alias = if (original.port == 22) original.host else "[${original.host}]:${original.port}"
+            commands.addAll(listOf("-o", "HostKeyAlias=$alias"))
         }
-
-        // Compression
-        commands.add("-o")
-        commands.add("Compression=yes")
-
-        // HostKeyAlgorithms 让 SFTP 命令的顺序和 sshd 的一致 这样可以避免 known_hosts 文件不一致问题
-        val hostKeyAlgorithms = ClientBuilder.setUpDefaultSignatureFactories(true).map { it.name }.toMutableList()
-        val localHostKeyAlgorithms = getLocalSSHHostKeyAlgorithms()
-        // 删除本地 ssh 不存在的算法
-        hostKeyAlgorithms.removeIf { localHostKeyAlgorithms.contains(it).not() }
-
-        // 把本地支持的再添加进去
-        for (algorithm in localHostKeyAlgorithms) {
-            if (hostKeyAlgorithms.contains(algorithm).not()) {
-                hostKeyAlgorithms.add(algorithm)
-            }
+        if (host.options.extras["legacySsh"].toBoolean()) {
+            commands.addAll(listOf("-o", "HostKeyAlgorithms=+ssh-rsa", "-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
+                "-o", "KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1"))
         }
-
-        commands.add("-o")
-        commands.add("HostKeyAlgorithms=${hostKeyAlgorithms.joinToString(",")}")
-
-        // 不使用配置文件
-        commands.add("-F")
-        commands.add("/dev/null")
+        commands.addAll(listOf("-F", "none"))
 
         // port
         commands.add("-P")
@@ -130,6 +104,7 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
         setAuthentication(commands, host)
 
 
+        commands.add("--")
         val envs = host.options.envs()
         if (envs.containsKey("CurrentDir")) {
             val currentDir = envs.getValue("CurrentDir")
@@ -154,15 +129,6 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
         return ptyConnector
     }
 
-    private fun getLocalSSHHostKeyAlgorithms(): Set<String> {
-        val pb = ProcessBuilder("ssh", "-Q", "key")
-        val process = pb.start()
-        if (process.waitFor() != 0) {
-            return emptySet()
-        }
-        return String(process.inputStream.readAllBytes()).lines().filter { it.isNotBlank() }.toSet()
-    }
-
     private fun setAuthentication(commands: MutableList<String>, host: Host) {
         // 如果通过公钥连接
         if (host.authentication.type == AuthenticationType.PublicKey) {
@@ -171,25 +137,24 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
                 val keyPair = OhKeyPairKeyPairProvider.Companion.generateKeyPair(ohKeyPair)
                 val privateKeyPath = Application.createSubTemporaryDir()
                 val privateKeyFile = Files.createTempFile(privateKeyPath, Application.getName(), StringUtils.EMPTY)
+                tempFiles.add(privateKeyPath)
+                if (!SystemInfo.isWindows) {
+                    Files.setPosixFilePermissions(privateKeyFile, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+                } else {
+                    val acl = Files.getFileAttributeView(privateKeyFile, java.nio.file.attribute.AclFileAttributeView::class.java)
+                    acl.acl = listOf(java.nio.file.attribute.AclEntry.newBuilder()
+                        .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(acl.owner)
+                        .setPermissions(java.nio.file.attribute.AclEntryPermission.entries.toSet()).build())
+                }
                 Files.newOutputStream(privateKeyFile)
                     .use { OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(keyPair, null, null, it) }
                 commands.add("-i")
                 commands.add(privateKeyFile.toFile().absolutePath)
-                tempFiles.add(privateKeyPath)
             }
-        } else if (host.authentication.type == AuthenticationType.Password) {
-            terminal.getTerminalModel().addDataListener(PasswordReporterDataListener(host).apply {
-                lastPasswordReporterDataListener = this
-            })
         }
     }
 
     override fun stop() {
-        // 删除密码监听
-        lastPasswordReporterDataListener?.let { listener ->
-            SwingUtilities.invokeLater { terminal.getTerminalModel().removeDataListener(listener) }
-        }
-
         IOUtils.closeQuietly(sshSession)
         IOUtils.closeQuietly(sshClient)
 
@@ -218,30 +183,4 @@ class SFTPPtyTerminalTab(windowScope: WindowScope, host: Host) : PtyHostTerminal
         return ptyConnector
     }
 
-    private inner class PasswordReporterDataListener(private val host: Host) : DataListener {
-        override fun onChanged(key: DataKey<*>, data: Any) {
-            if (key == VisualTerminal.Companion.Written && data is String) {
-
-                // 要求输入密码
-                val line = terminal.getDocument().getScreenLine(terminal.getCursorModel().getPosition().y)
-                if (line.getText().trim().trimIndent().startsWith("${host.username}@${host.host}'s password:")) {
-
-                    // 删除密码监听
-                    terminal.getTerminalModel().removeDataListener(this)
-
-                    val ptyConnector = getPtyConnector()
-
-                    // password
-                    ptyConnector.write(host.authentication.password.toByteArray(ptyConnector.getCharset()))
-
-                    // enter
-                    ptyConnector.write(
-                        terminal.getKeyEncoder().encode(TerminalKeyEvent(KeyEvent.VK_ENTER))
-                            .toByteArray(ptyConnector.getCharset())
-                    )
-                }
-
-            }
-        }
-    }
 }

@@ -16,7 +16,7 @@ import kotlin.system.measureTimeMillis
 
 class ApplicationInitializr {
 
-    fun run() {
+    fun run(args: Array<String> = emptyArray()) {
 
         // 提供一个选项，用于延迟启动，它通常是远程调试时使用
         val delay = System.getProperty("app-delay")
@@ -30,11 +30,39 @@ class ApplicationInitializr {
         // 依赖二进制依赖会单独在一个文件夹
         setupNativeLibraries()
 
+        if (args.contentEquals(arrayOf("--self-test"))) {
+            // Exercise the packaged runtime without opening the real profile or starting any plugins.
+            System.setProperty("java.awt.headless", "true")
+            check(com.sun.jna.Native.POINTER_SIZE == 8)
+            check(File(System.getProperty("restarter.path")).canExecute())
+            java.sql.DriverManager.getConnection("jdbc:sqlite::memory:").use { db ->
+                db.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT 1").use { check(it.next() && it.getInt(1) == 1) }
+                }
+            }
+            check(javax.net.ssl.SSLContext.getDefault().supportedSSLParameters.protocols.contains("TLSv1.3"))
+            check(org.apache.sshd.client.SshClient.setUpDefaultClient().use { it.signatureFactories.isNotEmpty() })
+            return
+        }
+
         // 设置 tinylog
         setupTinylog()
 
         // 检查是否单例
         checkSingleton()
+
+        if (args.firstOrNull() in listOf("--export-profile", "--import-profile")) {
+            try {
+                require(args.size == 2)
+                if (args.first() == "--export-profile") app.termora.database.ProfileBackup.current.export(File(args[1]))
+                else app.termora.database.ProfileBackup.current.restore(File(args[1]))
+                javax.swing.JOptionPane.showMessageDialog(null, "Profile operation completed.")
+                exitProcess(0)
+            } catch (e: Exception) {
+                javax.swing.JOptionPane.showMessageDialog(null, "Profile operation failed: " + e.javaClass.simpleName)
+                exitProcess(1)
+            }
+        }
 
         if (SystemInfo.isMacOS) {
             System.setProperty("apple.awt.application.name", Application.getName())

@@ -4,10 +4,6 @@ import app.termora.*
 import app.termora.plugin.PluginDescription
 import app.termora.plugin.internal.plugin.PluginRepositoryManager
 import app.termora.plugin.internal.plugin.PluginSVGIcon
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import okhttp3.Request
 import okio.withLock
 import org.apache.commons.io.IOUtils
@@ -26,8 +22,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import javax.swing.Icon
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.seconds
 
 internal class MarketplaceManager private constructor() {
     companion object {
@@ -77,7 +71,7 @@ internal class MarketplaceManager private constructor() {
         } else {
             lock.lock()
             try {
-                condition.await()
+                while (isLoading.get()) condition.await()
             } finally {
                 lock.unlock()
             }
@@ -159,22 +153,25 @@ internal class MarketplaceManager private constructor() {
             .header("X-Arch", SystemUtils.OS_ARCH)
             .url(url)
             .build()
+        require(request.url.isHttps)
         val response = Application.httpClient.newCall(request).execute()
         if (response.isSuccessful.not()) {
             IOUtils.closeQuietly(response)
             throw ResponseException(response.code, response)
         }
 
-        val text = response.use { res -> res.body?.use { it.string() } }
+        val text = response.use { app.termora.plugin.PluginFiles.bounded(it.body.byteStream(), 8 * 1024 * 1024).decodeToString() }
         if (text.isNullOrBlank()) {
             throw ResponseException(response.code, response)
         }
 
-        val root = SAXReader().read(InputSource(StringReader(text))).rootElement
+        val root = SafeXml.reader().read(InputSource(StringReader(text))).rootElement
         val plugins = mutableListOf<MarketplacePlugin>()
         for (pluginElement in root.elements("plugin")) {
             val id = pluginElement.element("id")?.textTrim ?: continue
+            if (!app.termora.plugin.PluginFiles.validId(id)) continue
             val name = pluginElement.element("name")?.textTrim ?: continue
+            if (name.length > 160 || name.any { it.isISOControl() || it == '<' || it == '>' }) continue
             val paid = pluginElement.element("paid") != null
             val icon = pluginElement.element("icon")?.textTrim ?: StringUtils.EMPTY
             val darkIcon = pluginElement.element("dark-icon")?.textTrim ?: StringUtils.EMPTY
@@ -189,6 +186,7 @@ internal class MarketplaceManager private constructor() {
                 val until = versionElement.element("until")?.textTrim ?: StringUtils.EMPTY
                 val downloadUrl = versionElement.element("download-url")?.textTrim ?: continue
                 val signature = versionElement.element("signature")?.textTrim ?: continue
+                if (signature.isBlank()) continue
                 versions.add(
                     MarketplacePluginVersion(
                         version = version,
@@ -246,21 +244,4 @@ internal class MarketplaceManager private constructor() {
     }
 
 
-    class MarketplaceManagerReady private constructor() : ApplicationRunnerExtension {
-        companion object {
-            val instance = MarketplaceManagerReady()
-        }
-
-        override fun ready() {
-            swingCoroutineScope.launch(Dispatchers.IO) {
-                // load plugins
-                delay(1.seconds)
-                while (isActive) {
-                    runCatching { getInstance().refreshPlugins() }
-                    // 每小时刷新一下
-                    delay(1.hours)
-                }
-            }
-        }
-    }
 }

@@ -7,25 +7,16 @@ import org.apache.commons.lang3.StringUtils
 import org.semver4j.Semver
 import org.w3c.dom.Document
 import org.w3c.dom.NodeList
-import org.xml.sax.InputSource
 import java.io.InputStream
 import javax.swing.Icon
-import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.xpath.XPathConstants
 import javax.xml.xpath.XPathFactory
 
 internal object PluginXmlParser {
-    private val xPath = XPathFactory.newInstance().newXPath()
-    private val documentBuilder by lazy {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isValidating = false
-        factory.isXIncludeAware = false
-        factory.isNamespaceAware = false
-        factory.newDocumentBuilder()
-    }
+    private val xPath get() = XPathFactory.newInstance().newXPath()
 
     fun parse(input: InputStream): Document {
-        return documentBuilder.parse(InputSource(input))
+        return app.termora.SafeXml.builder().parse(PluginFiles.bounded(input).inputStream())
     }
 
     fun parse(plugin: InputStream, icon: InputStream?, darkIcon: InputStream?): MyPluginDescriptor {
@@ -42,8 +33,11 @@ internal object PluginXmlParser {
 
         val pluginVersion = xPath.compile("/termora-plugin/version/text()").evaluate(document)
         val pluginId = xPath.compile("/termora-plugin/id/text()").evaluate(document)
+        require(PluginFiles.validId(pluginId))
         val pluginName = xPath.compile("/termora-plugin/name/text()").evaluate(document)
+        require(pluginName.length <= 160 && pluginName.none { it.isISOControl() || it == '<' || it == '>' })
         val pluginEntry = xPath.compile("/termora-plugin/entry/text()").evaluate(document)
+        require(!pluginEntry.startsWith("app.termora.plugins.sync."))
         val since = xPath.compile("/termora-plugin/termora-version/@since").evaluate(document)
         val until = xPath.compile("/termora-plugin/termora-version/@until").evaluate(document)
         if (StringUtils.isAnyBlank(
@@ -66,6 +60,7 @@ internal object PluginXmlParser {
             .evaluate(document, XPathConstants.NODESET)
         val descriptions = mutableListOf<PluginDescription>()
         if (descriptionNodeset is NodeList) {
+            require(descriptionNodeset.length <= 100)
             for (i in 1..descriptionNodeset.length) {
                 val language =
                     xPath.compile("/termora-plugin/descriptions/description[${i}]/@language")

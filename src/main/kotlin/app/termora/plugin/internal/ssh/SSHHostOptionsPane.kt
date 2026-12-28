@@ -120,6 +120,7 @@ internal class SSHHostOptionsPane(private val accountOwner: AccountOwner) : Opti
                 "keywordHighlightSetId" to ((terminalOption.highlightSetComboBox.selectedItem as? KeywordHighlight)?.id
                     ?: "-1"),
                 "timeout" to (terminalOption.timeoutTextField.value ?: 60).toString(),
+                "legacySsh" to tunnelingOption.legacyCheckBox.isSelected.toString(),
                 "forwardAgent" to tunnelingOption.forwardAgentCheckBox.isSelected.toString(),
             )
         )
@@ -192,6 +193,7 @@ internal class SSHHostOptionsPane(private val accountOwner: AccountOwner) : Opti
         tunnelingOption.tunnelings.addAll(host.tunnelings)
         tunnelingOption.x11ForwardingCheckBox.isSelected = host.options.enableX11Forwarding
         tunnelingOption.x11ServerTextField.text = StringUtils.defaultIfBlank(host.options.x11Forwarding, "localhost:0")
+        tunnelingOption.legacyCheckBox.isSelected = host.options.extras["legacySsh"].toBoolean()
         tunnelingOption.forwardAgentCheckBox.isSelected = host.options.extras["forwardAgent"]?.toBoolean() ?: false
 
         if (host.options.jumpHosts.isNotEmpty()) {
@@ -606,6 +608,7 @@ internal class SSHHostOptionsPane(private val accountOwner: AccountOwner) : Opti
     private inner class TunnelingOption : JPanel(BorderLayout()), Option {
         val tunnelings = mutableListOf<Tunneling>()
         val x11ForwardingCheckBox = JCheckBox("X DISPLAY:")
+        val legacyCheckBox = JCheckBox(I18n.getString("termora.ssh.legacy"))
         val forwardAgentCheckBox = JCheckBox("Enable ForwardAgent")
         val x11ServerTextField = OutlineTextField(255)
 
@@ -718,7 +721,10 @@ internal class SSHHostOptionsPane(private val accountOwner: AccountOwner) : Opti
             forwardingBox.add(forwardAgent)
 
             add(panel, BorderLayout.CENTER)
-            add(forwardingBox, BorderLayout.SOUTH)
+            val settings = Box.createVerticalBox()
+            settings.add(forwardingBox)
+            settings.add(legacyCheckBox)
+            add(settings, BorderLayout.SOUTH)
 
         }
 
