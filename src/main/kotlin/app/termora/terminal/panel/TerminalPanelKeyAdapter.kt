@@ -96,7 +96,7 @@ class TerminalPanelKeyAdapter(
         // https://github.com/TermoraDev/termora/issues/865
         val modifier = terminal.getTerminalModel().getData(DataKey.AltModifier, AltKeyModifier.EightBit)
         // https://github.com/TermoraDev/termora/issues/331
-        if (isAltPressedOnly(e) && Character.isDefined(e.keyChar) && modifier == AltKeyModifier.CharactersPrecededByESC) {
+        if (encode.isEmpty() && isAltPressedOnly(e) && Character.isDefined(e.keyChar) && modifier == AltKeyModifier.CharactersPrecededByESC) {
             val c = String(charArrayOf(ASCII_ESC, simpleMapKeyCodeToChar(e)))
             writer.write(TerminalWriter.WriteRequest.fromBytes(c.toByteArray(writer.getCharset())))
             // scroll to bottom

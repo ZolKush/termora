@@ -39,6 +39,10 @@ class TerminalPanel(val tab: TerminalTab?, val terminal: Terminal, private val w
     JPanel(BorderLayout()), DataProvider, Disposable, VisualWindowManager {
 
     companion object {
+        internal fun filterBracketedPaste(text: String) = text.filterNot {
+            it.isISOControl() && it != '\t' && it != '\r' && it != '\n'
+        }
+
         val Debug = DataKey(Boolean::class)
         val Finding = DataKey(Boolean::class)
         val Focused = DataKey(Boolean::class)
@@ -211,9 +215,16 @@ class TerminalPanel(val tab: TerminalTab?, val terminal: Terminal, private val w
                 }
 
                 val unitsToScroll = e.unitsToScroll
-                if (e.isShiftDown || unitsToScroll == 0 || abs(e.preciseWheelRotation) < 0.01) {
+                if (unitsToScroll == 0 || abs(e.preciseWheelRotation) < 0.01) {
                     return
                 }
+
+                val terminalModel = terminal.getTerminalModel()
+                val mouseMode = terminalModel.getData(DataKey.MouseMode, MouseMode.MOUSE_REPORTING_NONE)
+                if (e.isShiftDown.not() && (mouseMode != MouseMode.MOUSE_REPORTING_NONE || terminalModel.isAlternateScreenBuffer())) {
+                    return
+                }
+
                 val value = scrollBar.value + unitsToScroll
                 scrollBar.value = value
                 terminal.getScrollingModel().scrollTo(value)
@@ -455,13 +466,10 @@ class TerminalPanel(val tab: TerminalTab?, val terminal: Terminal, private val w
      * 执行粘贴操作
      */
     fun paste(text: String) {
-        var content = text
-        if (!SystemInfo.isWindows) {
-            content = content.replace("\r\n", "\n")
-        }
-        content = content.replace('\n', '\r')
+        var content = text.replace("\r\n", "\n").replace('\n', '\r')
 
         if (terminal.getTerminalModel().getData(DataKey.BracketedPasteMode, false)) {
+            content = filterBracketedPaste(content)
             writer.write(
                 TerminalWriter.WriteRequest.fromBytes(
                     "${ControlCharacters.ESC}[200~${content}${ControlCharacters.ESC}[201~".toByteArray(writer.getCharset())

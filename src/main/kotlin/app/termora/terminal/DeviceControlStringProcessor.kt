@@ -1,12 +1,8 @@
 package app.termora.terminal
 
-import org.slf4j.LoggerFactory
 
 class DeviceControlStringProcessor(terminal: Terminal, reader: TerminalReader) : AbstractProcessor(terminal, reader) {
 
-    companion object {
-        private val log = LoggerFactory.getLogger(DeviceControlStringProcessor::class.java)
-    }
 
     private val systemCommandSequence = SystemCommandSequence()
 
@@ -27,20 +23,7 @@ class DeviceControlStringProcessor(terminal: Terminal, reader: TerminalReader) :
 
         } while (reader.isNotEmpty())
 
-        processCommand(systemCommandSequence.getCommand())
-
         systemCommandSequence.reset()
-
         return TerminalState.READY
-    }
-
-
-    private fun processCommand(command: String) {
-        if (command.isEmpty()) {
-            return
-        }
-        if (log.isWarnEnabled) {
-            log.warn("Cannot process command: {}", command)
-        }
     }
 }

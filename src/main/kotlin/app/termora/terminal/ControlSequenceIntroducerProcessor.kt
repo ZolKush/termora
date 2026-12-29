@@ -22,6 +22,11 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
 
 
     override fun process(ch: Char): ProcessorState {
+        if (args.length > 4096 || illegalChars.size > 4096 || ch == '\u0018' || ch == '\u001a') {
+            args.clear()
+            illegalChars.clear()
+            return TerminalState.READY
+        }
         var state = TerminalState.READY
 
         // 如果将要处理 CSI 时有非法字符，那么重排序。后则的判断是下面 when 的判断
@@ -66,7 +71,7 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
 
             //CSI Ps SP q Set cursor style (DECSCUSR), VT520.
             'q' -> {
-                when (args.first()) {
+                when (args.firstOrNull() ?: '0') {
                     '0', '1', '2' -> {
                         terminalModel.setData(DataKey.CursorStyle, CursorStyle.Block)
                     }
@@ -840,6 +845,8 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
         val textStyle = terminal.getTerminalModel().getData(DataKey.TextStyle)
         var foreground = textStyle.foreground
         var background = textStyle.background
+        var fgRgb = textStyle.fgRgb
+        var bgRgb = textStyle.bgRgb
         var bold = textStyle.bold
         var dim = textStyle.dim
         var italic = textStyle.italic
@@ -868,6 +875,8 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
                 0 -> {
                     foreground = 0
                     background = 0
+                    fgRgb = false
+                    bgRgb = false
                     underline = false
                     bold = false
                     inverse = false
@@ -919,36 +928,40 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
                 34,
                 35,
                 36,
-                37 -> foreground = mode - 30 + 1
+                37 -> { foreground = mode - 30 + 1; fgRgb = false }
 
-                //  xterm-256 foreground color
-                38 -> {
-                    if (iterator.hasNext()) {
-                        when (val code = iterator.next()) {
-                            // rgb
-                            2 -> {
-                                val r = iterator.next()
-                                val g = iterator.next()
-                                val b = iterator.next()
-                                foreground = 65536 * r + 256 * g + b
-                            }
-
-                            // index color
-                            5 -> {
-                                foreground = terminalModel.getColorPalette().getXTerm256Color(iterator.next() + 1)
-                            }
-
-                            else -> {
-                                if (log.isWarnEnabled) {
-                                    log.warn("xterm-256 foreground color, code: $code")
-                                }
-                            }
+                38, 48 -> {
+                    if (!iterator.hasNext()) break
+                    val color = when (iterator.nextInt()) {
+                        2 -> {
+                            if (!iterator.hasNext()) break
+                            val r = iterator.nextInt()
+                            if (!iterator.hasNext()) break
+                            val g = iterator.nextInt()
+                            if (!iterator.hasNext()) break
+                            val b = iterator.nextInt()
+                            if (r !in 0..255 || g !in 0..255 || b !in 0..255) continue
+                            (r shl 16) or (g shl 8) or b
                         }
+                        5 -> {
+                            if (!iterator.hasNext()) break
+                            val index = iterator.nextInt()
+                            if (index !in 0..255) continue
+                            terminalModel.getColorPalette().getXTerm256Color(index + 1) and 0xffffff
+                        }
+                        else -> continue
+                    }
+                    if (mode == 38) {
+                        foreground = color
+                        fgRgb = true
+                    } else {
+                        background = color
+                        bgRgb = true
                     }
                 }
 
                 // foreground default
-                39 -> foreground = 0
+                39 -> { foreground = 0; fgRgb = false }
 
                 // background black
                 40,
@@ -958,36 +971,10 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
                 44,
                 45,
                 46,
-                47 -> background = mode - 40 + 1
-
-                //  xterm-256 background color
-                48 -> {
-                    if (iterator.hasNext()) {
-                        when (val code = iterator.next()) {
-                            // rgb
-                            2 -> {
-                                val r = iterator.next()
-                                val g = iterator.next()
-                                val b = iterator.next()
-                                background = 65536 * r + 256 * g + b
-                            }
-
-                            // index color
-                            5 -> {
-                                background = terminalModel.getColorPalette().getXTerm256Color(iterator.next() + 1)
-                            }
-
-                            else -> {
-                                if (log.isWarnEnabled) {
-                                    log.warn("xterm-256 background color, code: $code")
-                                }
-                            }
-                        }
-                    }
-                }
+                47 -> { background = mode - 40 + 1; bgRgb = false }
 
                 // background default
-                49 -> background = 0
+                49 -> { background = 0; bgRgb = false }
 
                 // iso colors
                 // foreground white
@@ -998,7 +985,7 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
                 94,
                 95,
                 96,
-                97 -> foreground = mode - 82 + 1
+                97 -> { foreground = mode - 82 + 1; fgRgb = false }
 
 
                 // background black
@@ -1009,7 +996,7 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
                 104,
                 105,
                 106,
-                107 -> background = mode - 92 + 1
+                107 -> { background = mode - 92 + 1; bgRgb = false }
 
                 else -> {
                     if (log.isWarnEnabled) {
@@ -1020,6 +1007,7 @@ class ControlSequenceIntroducerProcessor(terminal: Terminal, reader: TerminalRea
         }
 
         val style = TextStyle.Default.copy(
+            fgRgb = fgRgb, bgRgb = bgRgb,
             foreground = foreground,
             background = background,
             underline = underline,

@@ -35,7 +35,7 @@ internal class MarketplaceManager private constructor() {
     private val isLoading = AtomicBoolean(false)
     private val lock = ReentrantLock()
     private val condition = lock.newCondition()
-    private val plugins = mutableListOf<MarketplacePlugin>()
+    @Volatile private var plugins: List<MarketplacePlugin> = emptyList()
     private val exceptionReference = AtomicReference<Exception>(null)
 
     fun getPlugins(): List<MarketplacePlugin> {
@@ -47,16 +47,14 @@ internal class MarketplaceManager private constructor() {
     }
 
     fun clear() {
-        plugins.clear()
+        plugins = emptyList()
     }
 
     private fun refreshPlugins() {
         if (isLoading.compareAndSet(false, true)) {
             try {
                 exceptionReference.set(null)
-                val pls = doGetPlugins()
-                plugins.clear()
-                plugins.addAll(pls)
+                plugins = doGetPlugins()
             } catch (e: Exception) {
                 exceptionReference.set(e)
                 if (log.isErrorEnabled) {
@@ -96,13 +94,18 @@ internal class MarketplaceManager private constructor() {
 
         val plugins = mutableListOf<MarketplacePlugin>()
         val executorService = Executors.newVirtualThreadPerTaskExecutor()
-        val futures = executorService
-            .invokeAll(repositories.map { Callable { getPlugins(it, version) } }, 30, TimeUnit.SECONDS)
+        var successful = false
+        val futures = try {
+            executorService.invokeAll(repositories.distinct().map { Callable { getPlugins(it, version) } }, 30, TimeUnit.SECONDS)
+        } finally {
+            executorService.shutdownNow()
+        }
 
         for (future in futures) {
             try {
                 if (future.isDone) {
                     plugins.addAll(future.get())
+                    successful = true
                 }
             } catch (e: Exception) {
                 if (log.isWarnEnabled) {
@@ -112,7 +115,7 @@ internal class MarketplaceManager private constructor() {
             }
         }
 
-        executorService.shutdown()
+        if (!successful) throw java.io.IOException("No plugin repository responded successfully")
 
         if (plugins.isEmpty()) {
             return emptyList()
@@ -123,9 +126,10 @@ internal class MarketplaceManager private constructor() {
         // 获取到合适的插件
         for (e in plugins) {
             for (plugin in e.versions) {
-                if (version.satisfies(plugin.since).not()) continue
-                if (plugin.until.isNotBlank())
-                    if (version.satisfies(plugin.until).not()) continue
+                val compatible = runCatching {
+                    version.satisfies(plugin.since) && (plugin.until.isBlank() || version.satisfies(plugin.until))
+                }.getOrDefault(false)
+                if (!compatible) continue
                 matchedPlugins.add(e.copy(versions = mutableListOf(plugin)))
                 break
             }

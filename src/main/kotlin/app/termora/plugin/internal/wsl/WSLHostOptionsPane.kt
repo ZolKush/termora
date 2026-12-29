@@ -45,6 +45,7 @@ internal open class WSLHostOptionsPane : OptionsPane() {
             env = terminalOption.environmentTextArea.text,
             startupCommand = terminalOption.startupCommandTextField.text,
             extras = mutableMapOf(
+                "wslPath" to generalOption.pathTextField.text.trim(),
                 "wsl-guid" to wsl.guid, "wsl-flavor" to wsl.flavor,
                 "altModifier" to (terminalOption.altModifierComboBox.selectedItem?.toString()
                     ?: AltKeyModifier.EightBit.name),
@@ -57,6 +58,7 @@ internal open class WSLHostOptionsPane : OptionsPane() {
             name = name,
             protocol = protocol,
             host = host,
+            username = generalOption.usernameTextField.text,
             options = options,
             sort = System.currentTimeMillis(),
             remark = generalOption.remarkTextArea.text,
@@ -64,7 +66,9 @@ internal open class WSLHostOptionsPane : OptionsPane() {
     }
 
     fun setHost(host: Host) {
+        generalOption.pathTextField.text = host.options.extras["wslPath"].orEmpty()
         generalOption.nameTextField.text = host.name
+        generalOption.usernameTextField.text = host.username
         generalOption.hostComboBox.selectedItem = host.host
         generalOption.remarkTextArea.text = host.remark
         generalOption.hostComboBox.selectedItem = null
@@ -94,6 +98,13 @@ internal open class WSLHostOptionsPane : OptionsPane() {
     }
 
     fun validateFields(): Boolean {
+        val start = generalOption.pathTextField.text.trim()
+        if (start.isNotEmpty() && (!start.startsWith('/') || start.split('/').any {
+                it.isNotEmpty() && !app.termora.transfer.internal.wsl.WSLTransferProtocolProvider.validSegment(it)
+            })) {
+            setOutlineError(generalOption.pathTextField)
+            return false
+        }
         // general
         return (validateField(generalOption.nameTextField)
                 || validateField(generalOption.hostComboBox)).not()
@@ -133,6 +144,8 @@ internal open class WSLHostOptionsPane : OptionsPane() {
     protected inner class GeneralOption : JPanel(BorderLayout()), Option {
         val nameTextField = OutlineTextField(128)
         val hostComboBox = OutlineComboBox<WSLDistribution>()
+        val pathTextField = OutlineTextField(512)
+        val usernameTextField = OutlineTextField(128)
         val remarkTextArea = FixedLengthTextArea(512)
 
         init {
@@ -204,7 +217,7 @@ internal open class WSLHostOptionsPane : OptionsPane() {
         private fun getCenterComponent(): JComponent {
             val layout = FormLayout(
                 "left:pref, $FORM_MARGIN, default:grow",
-                "pref, $FORM_MARGIN, pref, $FORM_MARGIN, pref"
+                "pref, $FORM_MARGIN, pref, $FORM_MARGIN, pref, $FORM_MARGIN, pref, $FORM_MARGIN, pref"
             )
             remarkTextArea.setFocusTraversalKeys(
                 KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS,
@@ -229,6 +242,12 @@ internal open class WSLHostOptionsPane : OptionsPane() {
 
                 .add("${I18n.getString("termora.new-host.wsl.distribution")}:").xy(1, rows)
                 .add(hostComboBox).xy(3, rows).apply { rows += step }
+
+                .add("${I18n.getString("termora.new-host.general.username")}:").xy(1, rows)
+                .add(usernameTextField).xy(3, rows).apply { rows += step }
+
+                .add(I18n.getString("termora.new-host.wsl.explorer-path") + ":").xy(1, rows)
+                .add(pathTextField).xy(3, rows).apply { rows += step }
 
                 .add("${I18n.getString("termora.new-host.general.remark")}:").xy(1, rows)
                 .add(JScrollPane(remarkTextArea).apply { border = FlatTextBorder() })

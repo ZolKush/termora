@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: termora-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   build:
     strategy:
@@ -53,6 +57,17 @@ jobs:
           if ($setup.ExitCode) { throw 'Installation failed' }
           $test = Start-Process -FilePath "$dir\Termora.exe" -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
           if ($test.ExitCode) { throw 'Self-test failed' }
+      - name: Keep Gradle diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ runner.os }}-${{ github.run_attempt }}
+          path: |
+            build/reports/dependency-verification/
+            build/reports/tests/
+            plugins/*/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Collect only requested packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -75,6 +90,13 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Read the release notes from the verified tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            RELEASE.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: termora-*-x64
@@ -96,6 +118,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "Termora $GITHUB_REF_NAME" --generate-notes)
+          title=$(head -n 1 RELEASE.md)
+          if [[ "$title" == "# $GITHUB_REF_NAME — "* ]]; then
+            title="${title#\# }"
+            tail -n +3 RELEASE.md > "$RUNNER_TEMP/notes.md"
+          else
+            title="$GITHUB_REF_NAME — Обновление Termora"
+            printf 'Выпуск Termora для Windows и Linux x86-64. [Инструкция по обновлению](https://github.com/%s/blob/%s/UPGRADE.ru.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          fi
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$title" --notes-file "$RUNNER_TEMP/notes.md")
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${args[@]}" release/*

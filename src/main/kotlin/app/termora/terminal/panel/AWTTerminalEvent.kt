@@ -12,7 +12,7 @@ import java.awt.event.MouseWheelEvent
 private fun awtMouseEvent2TerminalMouseButton(event: MouseEvent): TerminalMouseButton {
 
     if (event is MouseWheelEvent) {
-        return if (event.wheelRotation > 0) TerminalMouseButton.ScrollUp else TerminalMouseButton.ScrollDown
+        return if (event.preciseWheelRotation < 0) TerminalMouseButton.ScrollUp else TerminalMouseButton.ScrollDown
     }
 
     return when (event.button) {

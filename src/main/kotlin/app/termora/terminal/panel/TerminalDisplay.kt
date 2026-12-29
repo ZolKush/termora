@@ -44,7 +44,7 @@ class TerminalDisplay(
     private val toaster = Toaster()
 
     private var font = getTerminalFont()
-    private var monospacedFont = Font(Font.MONOSPACED, font.style, font.size)
+    private var monospacedFont = TerminalFontResolver.fallback(font.style, font.size)
     private var boldFont = font.deriveFont(Font.BOLD)
     private var italicFont = font.deriveFont(Font.ITALIC)
     private var boldItalicFont = font.deriveFont(Font.ITALIC or Font.BOLD)
@@ -190,22 +190,28 @@ class TerminalDisplay(
     }
 
     private fun checkFont() {
-        val terminal = DatabaseManager.getInstance().terminal
+        val expectedFont = getTerminalFont()
+        val expectedFallbackFont = getFallbackTerminalFont()
+        var changed = false
 
-        if ((terminal.fallbackFont.isNotBlank() && fallbackFont == null) ||
-            (terminal.fallbackFont.isBlank() && fallbackFont != null) ||
-            (terminal.fallbackFont != fallbackFont?.family) ||
-            (font.size != terminal.fontSize)
+        if (fallbackFont?.fontName != expectedFallbackFont?.fontName ||
+            fallbackFont?.size != expectedFallbackFont?.size
         ) {
-            fallbackFont = getFallbackTerminalFont()
+            fallbackFont = expectedFallbackFont
+            changed = true
         }
 
-        if (font.family != terminal.font || font.size != terminal.fontSize) {
-            font = getTerminalFont()
+        if (font.fontName != expectedFont.fontName || font.size != expectedFont.size) {
+            font = expectedFont
             boldFont = font.deriveFont(Font.BOLD)
             italicFont = font.deriveFont(Font.ITALIC)
             boldItalicFont = font.deriveFont(Font.ITALIC or Font.BOLD)
-            monospacedFont = Font(Font.MONOSPACED, font.style, font.size)
+            monospacedFont = TerminalFontResolver.fallback(font.style, font.size)
+            changed = true
+        }
+
+        if (changed) {
+            lru.clear()
         }
     }
 
@@ -285,8 +291,8 @@ class TerminalDisplay(
                 val (text, style, length) = if (characters.hasNext()) characters.next() else triple
                 var textStyle = style
                 val hasSelection = selectionModel.hasSelection(y = i + verticalScrollOffset, x = j)
-                var background = getDisplayColor(style.background, TerminalColor.Basic.BACKGROUND)
-                var foreground = getDisplayColor(style.foreground, TerminalColor.Basic.FOREGROUND)
+                var background = getDisplayColor(style.background, TerminalColor.Basic.BACKGROUND, style.bgRgb)
+                var foreground = getDisplayColor(style.foreground, TerminalColor.Basic.FOREGROUND, style.fgRgb)
 
                 // 颜色反转
                 if (reverseVideo || style.inverse) {
@@ -298,8 +304,8 @@ class TerminalDisplay(
                 // 荧光笔
                 for (highlighter in markupModel.getHighlighters(position)) {
                     val highlighterStyle = highlighter.getTextStyle(position, textStyle)
-                    foreground = getDisplayColor(highlighterStyle.foreground, TerminalColor.Basic.FOREGROUND)
-                    background = getDisplayColor(highlighterStyle.background, TerminalColor.Basic.BACKGROUND)
+                    foreground = getDisplayColor(highlighterStyle.foreground, TerminalColor.Basic.FOREGROUND, highlighterStyle.fgRgb)
+                    background = getDisplayColor(highlighterStyle.background, TerminalColor.Basic.BACKGROUND, highlighterStyle.bgRgb)
                     textStyle = highlighterStyle
                 }
 
@@ -422,7 +428,8 @@ class TerminalDisplay(
         return characters
     }
 
-    private fun getDisplayColor(color: Int, terminalColor: TerminalColor): Int {
+    private fun getDisplayColor(color: Int, terminalColor: TerminalColor, rgb: Boolean): Int {
+        if (rgb) return color
         if (color == 0) {
             return colorPalette.getColor(terminalColor)
         }
@@ -502,7 +509,7 @@ class TerminalDisplay(
 
     private fun getTerminalFont(): Font {
         val terminal = DatabaseManager.getInstance().terminal
-        return Font(terminal.font, Font.PLAIN, terminal.fontSize)
+        return resolveFont(terminal.font, terminal.fontSize)
     }
 
     private fun getFallbackTerminalFont(): Font? {
@@ -510,8 +517,12 @@ class TerminalDisplay(
         return if (terminal.fallbackFont.isBlank()) {
             null
         } else {
-            Font(terminal.fallbackFont, Font.PLAIN, terminal.fontSize)
+            resolveFont(terminal.fallbackFont, terminal.fontSize)
         }
+    }
+
+    private fun resolveFont(fontName: String, fontSize: Int): Font {
+        return TerminalFontResolver.resolve(fontName, Font.PLAIN, fontSize)
     }
 
     fun toast(text: String, duration: Duration) {

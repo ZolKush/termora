@@ -123,6 +123,7 @@ internal class PluginManager private constructor() {
         // wsl plugin
         if (SystemUtils.IS_OS_WINDOWS) {
             plugins.add(PluginDescriptor(WSLInternalPlugin(), origin = PluginOrigin.Internal, version = version))
+            plugins.add(PluginDescriptor(app.termora.transfer.internal.wsl.WSLPlugin(), origin = PluginOrigin.Internal, version = version))
         }
         // sftp pty plugin
         plugins.add(PluginDescriptor(SFTPPtyInternalPlugin(), origin = PluginOrigin.Internal, version = version))

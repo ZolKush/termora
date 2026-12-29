@@ -95,8 +95,8 @@ class MarketplacePanel : JPanel(BorderLayout()), Disposable {
     }
 
     private fun initEvents() {
-        addHierarchyListener {
-            if (isShowing && pluginsPanel.componentCount == 0 && !isLoading.get()) reload()
+        addHierarchyListener { event ->
+            if (event.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && isShowing && pluginsPanel.componentCount == 0 && !isLoading.get()) reload()
         }
     }
 
@@ -115,21 +115,21 @@ class MarketplacePanel : JPanel(BorderLayout()), Disposable {
                         .filterNot { e -> loadedPlugins.any { it.id == e.id && it.version >= e.versions.first().version } }
 
                     withContext(Dispatchers.Swing) {
+                        pluginsPanel.removeAll()
                         if (plugins.isNotEmpty()) {
-                            pluginsPanel.removeAll()
                             for (plugin in plugins) {
                                 pluginsPanel.add(createMarketplacePluginPanel(plugin))
                                 pluginsPanel.add(JToolBar.Separator())
                             }
                             cardLayout.show(cardPanel, PanelState.Plugins.name)
                         } else {
-                            failedLabel.text = "No plugins found"
+                            failedLabel.text = I18n.getString("termora.settings.plugin.marketplace.empty")
                             cardLayout.show(cardPanel, PanelState.FetchFailed.name)
                         }
                     }
                 } catch (_: Exception) {
                     withContext(Dispatchers.Swing) {
-                        failedLabel.text = "Failed to fetch the plugins"
+                        failedLabel.text = I18n.getString("termora.settings.plugin.marketplace.fetch-failed")
                         cardLayout.show(cardPanel, PanelState.FetchFailed.name)
                     }
                 } finally {

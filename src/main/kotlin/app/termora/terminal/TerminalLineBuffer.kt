@@ -179,7 +179,7 @@ class TerminalLineBuffer(
                 terminal.getDocument().newline()
                 cursorModel.move(CursorMove.RowHome)
             } else {
-                cursorModel.move(CursorMove.RowHome)
+                cursorModel.move(cursorModel.getPosition().y, terminalModel.getCols())
             }
         }
 
@@ -194,29 +194,27 @@ class TerminalLineBuffer(
         // 尝试换行
         wrap()
 
-        var buffer = CharBuffer(Normalizer.normalize(text, Normalizer.Form.NFC), currentTextStyle)
-
-        // 如果超出了
-        while (buffer.size - 1 + cursorModel.getPosition().x > terminalModel.getCols()) {
-
-            // 剩余空间
-            val count = terminalModel.getCols() - cursorModel.getPosition().x + 1
-
-
-            // 分割
-            writeTerminalLineChar(buffer.chunked(0, count))
-
-            // 尝试换行
+        val buffer = CharBuffer(Normalizer.normalize(text, Normalizer.Form.NFC), currentTextStyle)
+        val cols = terminalModel.getCols().coerceAtLeast(1)
+        var offset = 0
+        while (offset < buffer.size) {
             wrap()
-
-            // 分割剩余部分
-            buffer = buffer.chunked(count, buffer.size - count)
-
+            val available = (cols - cursorModel.getPosition().x + 1).coerceAtLeast(1)
+            var count = minOf(buffer.size - offset, available)
+            if (offset + count < buffer.size && buffer.chars[offset + count].isSoftHyphen) count--
+            if (count == 0) {
+                if (cols > 1 && terminalModel.getData(DataKey.AutoWrapMode, true)) {
+                    cursorModel.move(cursorModel.getPosition().y, cols + 1)
+                    wrap()
+                } else {
+                    writeTerminalLineChar(CharBuffer(" ", currentTextStyle))
+                    offset += 2
+                }
+                continue
+            }
+            writeTerminalLineChar(if (count == buffer.size) buffer else buffer.chunked(offset, count))
+            offset += count
         }
-
-
-        // 写入字符
-        writeTerminalLineChar(buffer)
 
     }
 
@@ -285,6 +283,7 @@ class TerminalLineBuffer(
             // 清除整行。光标位置不变
             2 -> {
                 line.eraseChars(0, cols, attr = attr)
+                line.wrapped = false
                 if (log.isDebugEnabled) {
                     log.debug("Erase In Line 2. x:$x , y:$y , cols:$cols")
                 }
@@ -596,35 +595,29 @@ class TerminalLineBuffer(
                     count += current.actualCount()
                 } while (current.wrapped && iterator.hasNext())
 
-                // 多行合并成一行
-                if (count <= cols) {
-                    val line = segments.removeFirst().apply { wrapped = false }
-                    if (segments.isNotEmpty()) {
-                        segments.forEach {
-                            line.addChars(it.chars())
+                if (segments.size == 1 && count <= cols) {
+                    list.add(segments.first().apply { wrapped = false })
+                } else {
+                    var line = TerminalLine()
+                    var used = 0
+                    for (segment in segments) {
+                        val end = segment.actualCount()
+                        var i = 0
+                        while (i < end) {
+                            val width = if (segment.wideAt(i)) 2 else 1
+                            if (used > 0 && used + width > cols) {
+                                line.wrapped = true
+                                list.add(line)
+                                line = TerminalLine()
+                                used = 0
+                            }
+                            if (width > cols) line.addChar(Char.Space to TextStyle.Default)
+                            else repeat(width) { line.appendCell(segment, i + it) }
+                            used += minOf(width, cols)
+                            i += width
                         }
                     }
                     list.add(line)
-                } else { // 拆分成多行
-                    val pages = if (count % cols == 0) count / cols else count / cols + 1
-                    val chars = mutableListOf<Pair<Char, TextStyle>>()
-
-                    for (segment in segments) {
-                        chars.addAll(segment.chars().subList(0, segment.actualCount()))
-                    }
-
-                    for (i in 0 until pages) {
-                        val line = TerminalLine(
-                            chars.subList(
-                                i * cols,
-                                min(i * cols + cols, chars.size)
-                            )
-                        ).apply { wrapped = true }
-                        list.add(line)
-                    }
-
-                    // 最后一个不换行
-                    list.last().wrapped = false
                 }
 
                 count = 0
@@ -769,5 +762,3 @@ class TerminalLineBuffer(
         }
     }
 }
-
-

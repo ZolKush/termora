@@ -404,6 +404,8 @@ object SshClients {
             sshClient.properties["owner"] = owner
         }
         CoreModuleProperties.IO_CONNECT_TIMEOUT.set(sshClient, timeout)
+        CoreModuleProperties.FORWARD_REQUEST_TIMEOUT.set(sshClient, timeout)
+        CoreModuleProperties.SOCKET_KEEPALIVE.set(sshClient, true)
 
         sshClient.setKeyPasswordProviderFactory { IdentityPasswordProvider(CredentialsProvider.getDefault()) }
 
@@ -525,7 +527,7 @@ object SshClients {
             return OptionPane.showConfirmDialog(
                 owner,
                 panel,
-                "SSH Security Warning",
+                I18n.getString("termora.host.modified-server-key.warning"),
                 messageType = JOptionPane.WARNING_MESSAGE,
                 optionType = JOptionPane.OK_CANCEL_OPTION,
                 options = arrayOf("Trust", "Cancel"),

@@ -62,6 +62,7 @@ class OBSHostOptionsPane : OptionsPane() {
         return Host(
             name = name,
             protocol = protocol,
+            host = generalOption.endpointTextField.text.trim(),
             port = port,
             username = generalOption.usernameTextField.text,
             authentication = authentication,
@@ -74,6 +75,7 @@ class OBSHostOptionsPane : OptionsPane() {
 
     fun setHost(host: Host) {
         generalOption.nameTextField.text = host.name
+        generalOption.endpointTextField.text = host.host
         generalOption.usernameTextField.text = host.username
         generalOption.remarkTextArea.text = host.remark
         generalOption.passwordTextField.text = host.authentication.password
@@ -95,6 +97,11 @@ class OBSHostOptionsPane : OptionsPane() {
         val host = getHost()
 
         // general
+        val endpoint = generalOption.endpointTextField.text.trim()
+        if (endpoint.isNotEmpty() && !OBSProtocolProvider.validEndpoint(endpoint)) {
+            setOutlineError(generalOption.endpointTextField)
+            return false
+        }
         if (validateField(generalOption.nameTextField)) {
             return false
         }
@@ -148,6 +155,7 @@ class OBSHostOptionsPane : OptionsPane() {
 
     private inner class GeneralOption : JPanel(BorderLayout()), Option {
         val nameTextField = OutlineTextField(128)
+        val endpointTextField = OutlineTextField(255)
         val usernameTextField = OutlineTextField(128)
         val passwordTextField = OutlinePasswordField(255)
         val remarkTextArea = FixedLengthTextArea(512)
@@ -267,16 +275,16 @@ class OBSHostOptionsPane : OptionsPane() {
 //                .add("Region:").xy(1, rows)
 //                .add(regionComboBox).xyw(3, rows, 5).apply { rows += step }
 
-//                .add("Endpoint:").xy(1, rows)
-//                .add(endpointTextField).xyw(3, rows, 5).apply { rows += step }
+                .add(I18n.getString("termora.object-storage.endpoint") + ":").xy(1, rows)
+                .add(endpointTextField).xyw(3, rows, 5).apply { rows += step }
 
-                .add("SecretId:").xy(1, rows)
+                .add(I18n.getString("termora.object-storage.secret-id") + ":").xy(1, rows)
                 .add(usernameTextField).xyw(3, rows, 5).apply { rows += step }
 
-                .add("SecretKey:").xy(1, rows)
+                .add(I18n.getString("termora.object-storage.secret-key") + ":").xy(1, rows)
                 .add(passwordTextField).xyw(3, rows, 5).apply { rows += step }
 
-                .add("Delimiter:").xy(1, rows)
+                .add(I18n.getString("termora.object-storage.delimiter") + ":").xy(1, rows)
                 .add(delimiterTextField).xyw(3, rows, 5).apply { rows += step }
 
                 .add("${I18n.getString("termora.new-host.general.remark")}:").xy(1, rows)

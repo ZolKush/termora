@@ -1,6 +1,6 @@
 package app.termora.terminal
 
-import org.apache.commons.codec.binary.Base64
+import java.util.Base64
 import org.slf4j.LoggerFactory
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -34,10 +34,11 @@ class OperatingSystemCommandProcessor(terminal: Terminal, reader: TerminalReader
         } while (reader.isNotEmpty())
 
 
-        // process osc
-        processOperatingSystemCommandProcessor()
-
-        systemCommandSequence.reset()
+        try {
+            processOperatingSystemCommandProcessor()
+        } finally {
+            systemCommandSequence.reset()
+        }
 
         return TerminalState.READY
     }
@@ -109,28 +110,17 @@ class OperatingSystemCommandProcessor(terminal: Terminal, reader: TerminalReader
 
             // Ps = 5 2  ⇒  Manipulate Selection Data.  These controls may be disabled using the allowWindowOps resource.  The parameter Pt is parsed as
             52 -> {
-                val pair = suffix.split(";", limit = 2).let {
-                    Pair(it.first(), it.last())
-                }
-
-                // base64
-                if (pair.first == "c") {
-                    val text = String(Base64.decodeBase64(pair.second))
-                    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-                    if (log.isDebugEnabled) {
-                        log.debug("Copy {} to clipboard", text)
-                    }
-                } else if (log.isWarnEnabled) {
-                    log.warn("Manipulate Selection Data. Unknown: {}", pair)
-                }
-
-            }
-
-            else -> {
-                if (log.isWarnEnabled) {
-                    log.warn("Unknown OSC: $prefix")
+                // Never return clipboard contents or include them in logs.
+                if (!suffix.startsWith("c;")) return
+                val payload = suffix.substring(2)
+                if (payload == "?") return
+                val bytes = runCatching { Base64.getDecoder().decode(payload) }.getOrNull() ?: return
+                runCatching {
+                    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(bytes.decodeToString()), null)
                 }
             }
+
+            else -> log.debug("Unsupported OSC {}", mode)
         }
     }
 

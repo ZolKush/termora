@@ -1,37 +1,32 @@
 package app.termora.terminal
 
 class SystemCommandSequence {
-    private var isTerminated = false
     private val command = StringBuilder()
+    private var discarded = false
+    private var escape = false
 
-    /**
-     * @return 返回 true 表示处理完毕
-     */
+    // Discard the whole oversized sequence up to its terminator, never act on a prefix.
     fun process(c: Char): Boolean {
-
-        if (isTerminated) {
-            throw UnsupportedOperationException("Cannot be processed, call the reset method")
+        if (c == '\u0018' || c == '\u001a') {
+            discarded = true
+            return true
         }
-
-        command.append(c)
-        if (c == ControlCharacters.BEL || c == ControlCharacters.ST) {
-            command.deleteAt(command.lastIndex)
-            isTerminated = true
-        } else if (c == '\\' && command.length >= 2 && command[command.length - 2] == ControlCharacters.ESC) {
-            command.deleteAt(command.lastIndex)
-            command.deleteAt(command.lastIndex)
-            isTerminated = true
+        if (c == ControlCharacters.BEL || c == ControlCharacters.ST) return true
+        if (escape && c == '\\') {
+            if (command.isNotEmpty()) command.deleteAt(command.lastIndex)
+            return true
         }
-
-        return isTerminated
+        escape = c == ControlCharacters.ESC
+        if (command.length >= 1024 * 1024) discarded = true
+        if (!discarded) command.append(c)
+        return false
     }
 
-    fun getCommand(): String {
-        return command.toString()
-    }
+    fun getCommand(): String = if (discarded) "" else command.toString()
 
     fun reset() {
-        isTerminated = false
         command.clear()
+        escape = false
+        discarded = false
     }
 }

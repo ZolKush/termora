@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import okhttp3.Request
-import org.apache.commons.codec.binary.Base64
+import app.termora.plugin.marketplace.MarketplaceSignature
 import org.apache.commons.io.FileUtils
 import org.apache.commons.io.IOUtils
 import org.apache.commons.net.io.CopyStreamAdapter
@@ -31,9 +31,6 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
         private val log = LoggerFactory.getLogger(PluginPanel::class.java)
         private val installed = mutableSetOf<String>()
         private val uninstalled = mutableSetOf<String>()
-        private val publicKey = Ed25519.generatePublic(
-            Base64.decodeBase64("MCowBQYDK2VwAyEAHPyJ5kt2UHWYUPnWU84DOEhCCUE5FEpzdAbeTCNV31A")
-        )
     }
 
     private val restartButton = JButton(I18n.getString("termora.settings.restart.title"))
@@ -56,7 +53,7 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
         this.add(Box.createHorizontalStrut(8))
 
         val infoBox = Box.createVerticalBox()
-        infoBox.add(JLabel("<html><b>${descriptor.plugin.getName()}</b>&nbsp;&nbsp;${descriptor.version}</html>"))
+        infoBox.add(JLabel("<html><b>${descriptor.name}</b>&nbsp;&nbsp;${descriptor.version}</html>"))
         infoBox.add(Box.createVerticalStrut(4))
         val descriptionLabel = JXLabel(descriptor.description)
             .apply { foreground = DynamicColor("textInactiveText") }
@@ -159,7 +156,7 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
         if (path.exists().not() || path.isDirectory.not()) return
 
         if (OptionPane.showConfirmDialog(
-                owner, I18n.getString("termora.settings.plugin.uninstall-confirm", descriptor.plugin.getName()),
+                owner, I18n.getString("termora.settings.plugin.uninstall-confirm", descriptor.name),
                 optionType = JOptionPane.OK_CANCEL_OPTION,
                 options = arrayOf(
                     I18n.getString("termora.settings.plugin.uninstall"),
@@ -258,7 +255,12 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
                         button.isEnabled = true
                         OptionPane.showMessageDialog(
                             owner,
-                            I18n.getString("termora.settings.plugin.install-failed"),
+                            I18n.getString(when (e) {
+                                is java.security.SignatureException -> "termora.settings.plugin.invalid-signature"
+                                is ResponseException, is java.io.IOException -> "termora.settings.plugin.download-error"
+                                is IllegalStateException, is IllegalArgumentException -> "termora.settings.plugin.invalid-package"
+                                else -> "termora.settings.plugin.install-failed"
+                            }),
                             messageType = JOptionPane.ERROR_MESSAGE,
                         )
                     }
@@ -321,9 +323,9 @@ class PluginPanel(val descriptor: PluginPluginDescriptor) : JPanel(), Disposable
                     }
                 }
             }
-            check(archive.inputStream().use {
-                Ed25519.verify(publicKey, it, java.util.Base64.getDecoder().decode(descriptor.signature))
-            }) { "Invalid plugin signature" }
+            if (!archive.inputStream().use { MarketplaceSignature.verify(it, descriptor.signature) }) {
+                throw java.security.SignatureException("Invalid plugin signature")
+            }
             val folder = dir.resolve("payload").apply { mkdir() }
             PluginFiles.extract(archive, folder)
             PluginFiles.install(folder, descriptor.id, descriptor.version.toString())

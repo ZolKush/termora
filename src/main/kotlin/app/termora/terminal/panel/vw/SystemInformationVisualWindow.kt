@@ -6,6 +6,7 @@ import app.termora.I18n
 import app.termora.formatBytes
 import app.termora.plugin.internal.ssh.SSHTerminalTab
 import app.termora.plugin.internal.ssh.SshClients
+import com.formdev.flatlaf.extras.components.FlatTextField
 import com.jgoodies.forms.builder.FormBuilder
 import com.jgoodies.forms.layout.FormLayout
 import kotlinx.coroutines.Dispatchers
@@ -52,9 +53,12 @@ internal class SystemInformationVisualWindow(tab: SSHTerminalTab, visualWindowMa
         private val cpuProgressBar = SmartProgressBar()
         private val memoryProgressBar = SmartProgressBar()
         private val swapProgressBar = SmartProgressBar()
+        private val networkUploadTextField = FlatTextField()
+        private val networkDownloadTextField = FlatTextField()
         private val mem = Mem()
         private val cpu = CPU()
         private val swap = Swap()
+        private val network = Network()
         private val tableModel = object : DefaultTableModel() {
             override fun isCellEditable(row: Int, column: Int): Boolean {
                 return false
@@ -77,18 +81,33 @@ internal class SystemInformationVisualWindow(tab: SSHTerminalTab, visualWindowMa
             var rows = 1
             val step = 2
             val p = JPanel(BorderLayout())
+
+            // 设置只读
+            networkUploadTextField.isEditable = false
+            networkDownloadTextField.isEditable = false
+
+            networkUploadTextField.isFocusable = false
+            networkDownloadTextField.isFocusable = false
+            // 设置文本居中
+            networkUploadTextField.horizontalAlignment = JTextField.CENTER
+            networkDownloadTextField.horizontalAlignment = JTextField.CENTER
+
             val n = FormBuilder.create().debug(false).layout(
                 FormLayout(
                     "left:pref, $formMargin, default:grow",
-                    "pref, $formMargin, pref, $formMargin, pref, $formMargin"
+                    "pref, $formMargin, pref, $formMargin, pref, $formMargin, pref, $formMargin, pref, $formMargin"
                 )
             )
-                .add("CPU: ").xy(1, rows)
+                .add(I18n.getString("termora.visual-window.system-information.cpu") + ": ").xy(1, rows)
                 .add(cpuProgressBar).xy(3, rows).apply { rows += step }
                 .add("${I18n.getString("termora.visual-window.system-information.mem")}: ").xy(1, rows)
                 .add(memoryProgressBar).xy(3, rows).apply { rows += step }
                 .add("${I18n.getString("termora.visual-window.system-information.swap")}: ").xy(1, rows)
                 .add(swapProgressBar).xy(3, rows).apply { rows += step }
+                .add("${I18n.getString("termora.visual-window.system-information.network_upload")}: ").xy(1, rows)
+                .add(networkUploadTextField).xy(3, rows).apply { rows += step }
+                .add("${I18n.getString("termora.visual-window.system-information.network_download")}: ").xy(1, rows)
+                .add(networkDownloadTextField).xy(3, rows).apply { rows += step }
                 .build()
 
             val table = JTable(tableModel)
@@ -138,12 +157,21 @@ internal class SystemInformationVisualWindow(tab: SSHTerminalTab, visualWindowMa
                     log.error("refreshDisk", e)
                 }
             }
+
+            try {
+                // 刷新网络
+                refreshNetwork(session)
+            } catch (e: Exception) {
+                if (log.isErrorEnabled) {
+                    log.error("refreshNetwork", e)
+                }
+            }
         }
 
         private suspend fun refreshCPUAndMem(session: ClientSession) {
 
-            // top
-            val pair = SshClients.execChannel(session, "top -bn1")
+            // Keep labels and decimal separators stable for the parser regardless of the server locale.
+            val pair = SshClients.execChannel(session, "LC_ALL=C top -bn1")
             if (pair.first != 0) {
                 return
             }
@@ -287,6 +315,72 @@ internal class SystemInformationVisualWindow(tab: SSHTerminalTab, visualWindowMa
             }
         }
 
+        private suspend fun refreshNetwork(session: ClientSession) {
+            val pair = SshClients.execChannel(session, "cat /proc/net/dev")
+            if (pair.first != 0) return
+
+            val lines = pair.second.lines()
+            var totalRx = 0L
+            var totalTx = 0L
+
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("Inter-|") || trimmed.startsWith("face")) continue
+
+                val parts = trimmed.split(Regex("\\s+"))
+                if (parts.size < 10) continue
+                val iface = parts[0].removeSuffix(":")
+
+                // 跳过 lo 和常见虚拟网卡
+                if (iface == "lo" || iface.startsWith("br") || iface.startsWith("docker") ||
+                    iface.startsWith("veth") || iface.startsWith("vet")) continue
+
+                try {
+                    val rxBytes = parts[1].toLong()
+                    val txBytes = parts[9].toLong()
+                    totalRx += rxBytes
+                    totalTx += txBytes
+                } catch (e: NumberFormatException) {
+                    continue
+                }
+            }
+
+            val currentTime = System.nanoTime()
+            val timeDiffSec = network.networkSampleTime?.let { (currentTime - it) / 1e9 } ?: 0.0
+            network.networkSampleTime = currentTime
+
+            val rxRate = if (timeDiffSec > 0) (totalRx - network.receiveBytes).coerceAtLeast(0) / timeDiffSec else 0.0
+            val txRate = if (timeDiffSec > 0) (totalTx - network.transmitBytes).coerceAtLeast(0) / timeDiffSec else 0.0
+
+            network.receiveBytes = totalRx
+            network.transmitBytes = totalTx
+
+            val downloadText = "${formatBytes(rxRate, true)} | ${formatBytes(totalRx.toDouble())}"
+            val uploadText = "${formatBytes(txRate, true)} | ${formatBytes(totalTx.toDouble())}"
+
+            withContext(Dispatchers.Swing) {
+                networkDownloadTextField.text = downloadText
+                networkUploadTextField.text = uploadText
+            }
+        }
+
+        // 优化单位换算，保留一位小数
+        private fun formatBytes(bytes: Double, isRate: Boolean = false): String {
+            val suffix = if (isRate) "/s" else ""
+            val (value, unit) = when {
+                bytes < 1024 -> bytes to "B"
+                bytes < 1024 * 1024 -> bytes / 1024 to "KB"
+                bytes < 1024 * 1024 * 1024 -> bytes / (1024 * 1024) to "MB"
+                else -> bytes / (1024 * 1024 * 1024) to "GB"
+            }
+            return String.format("%.1f %s%s", value, unit, suffix)
+        }
+    }
+
+    private class Network {
+        var receiveBytes = 0L
+        var transmitBytes = 0L
+        var networkSampleTime: Long? = null
     }
 
     private data class Mem(

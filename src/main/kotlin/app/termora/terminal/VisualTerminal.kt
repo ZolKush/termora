@@ -137,14 +137,12 @@ private class MyProcessor(private val terminal: Terminal, reader: TerminalReader
     )
 
     fun process(ch: Char) {
-        if (log.isTraceEnabled) {
-            val position = cursorModel.getPosition()
-            log.trace("process [${printChar(ch)}]  , state: $state , position: $position")
-        }
+
 
 
         val processor = processors[state]
         if (processor != null) {
+            state = TerminalState.READY
             state = processor.process(ch)
             return
         }
@@ -224,51 +222,6 @@ private class MyProcessor(private val terminal: Terminal, reader: TerminalReader
 }
 
 
-private fun printChar(ch: Char): String {
-    when (ch) {
-        ControlCharacters.ESC -> {
-            return "ESC"
-        }
-
-        ControlCharacters.BEL -> {
-            return "BEL"
-        }
-
-        '\u0000' -> {
-            return "\\u0000"
-        }
-
-        ControlCharacters.CR -> {
-            return "\\r"
-        }
-
-        ControlCharacters.LF -> {
-            return "\\n"
-        }
-
-        ControlCharacters.BS -> {
-            return "\\b"
-        }
-
-        ControlCharacters.SP -> {
-            return "SPACE"
-        }
-
-        '\uFE0F' -> {
-            return "\\uFE0F"
-        }
-
-        ControlCharacters.TAB -> {
-            return "\\t"
-        }
-
-        else -> return ch.toString()
-    }
-}
-
-
 internal open class InternalEvent(open val event: TerminalEvent) : TerminalEvent(0)
 internal class InternalMouseClickedEvent(val position: Position, override val event: TerminalMouseEvent) :
     InternalEvent(event)
-
-

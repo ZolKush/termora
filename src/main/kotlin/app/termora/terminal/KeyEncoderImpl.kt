@@ -31,6 +31,12 @@ open class KeyEncoderImpl(private val terminal: Terminal) : KeyEncoder, DataList
         // Ctrl + C: 0x7F ASCII Delete
         putCode(TerminalKeyEvent(keyCode = KeyEvent.VK_BACK_SPACE), String(byteArrayOf(0x7F)))
 
+        putCode(TerminalKeyEvent(KeyEvent.VK_BACK_SPACE, TerminalEvent.CTRL_MASK), "\b")
+        putCode(TerminalKeyEvent(KeyEvent.VK_BACK_SPACE, TerminalEvent.CTRL_MASK or TerminalEvent.ALT_MASK), "\u001b\b")
+        putCode(TerminalKeyEvent(KeyEvent.VK_SPACE, TerminalEvent.CTRL_MASK), "\u0000")
+        putCode(TerminalKeyEvent(KeyEvent.VK_ENTER, TerminalEvent.CTRL_MASK), "\n")
+        putCode(TerminalKeyEvent(KeyEvent.VK_ENTER, TerminalEvent.ALT_MASK), "\u001b\r")
+
         // Shift + Tab -> CBT (Cursor Backward Tabulation)
         putCode(
             TerminalKeyEvent(keyCode = KeyEvent.VK_TAB, modifiers = TerminalEvent.SHIFT_MASK),
@@ -118,7 +124,7 @@ open class KeyEncoderImpl(private val terminal: Terminal) : KeyEncoder, DataList
     }
 
     private fun alwaysSendEsc(key: Int): Boolean {
-        return isCursorKey(key) || key == '\b'.code
+        return key == KeyEvent.VK_BACK_SPACE
     }
 
     override fun getTerminal(): Terminal {

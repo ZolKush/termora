@@ -1,13 +1,45 @@
 package app.termora.terminal
 
 import java.text.BreakIterator
-import kotlin.math.max
 
 
 class TerminalLine {
 
     private val chars = TCharArrayList()
     private val styles = TTextStyleArrayList()
+
+    private var clusters: MutableMap<Int, String>? = null
+
+    private fun setCluster(index: Int, text: String?) {
+        if (text == null) clusters?.remove(index)
+        else (clusters ?: HashMap<Int, String>().also { clusters = it })[index] = text
+    }
+
+    private fun splitAt(index: Int) {
+        if (index in 1 until chars.size() && chars.get(index).isSoftHyphen) {
+            chars.set(index - 1, Char.Space)
+            chars.set(index, Char.Space)
+            setCluster(index - 1, null)
+        }
+    }
+
+    internal fun cellText(index: Int): String {
+        if (index !in 0 until chars.size()) return ""
+        val ch = chars.get(index)
+        if (ch.isNull || ch.isSoftHyphen) return ""
+        return clusters?.get(index) ?: ch.toString()
+    }
+
+    internal fun slice(from: Int, to: Int): TerminalLine = TerminalLine().also { line ->
+        for (i in from.coerceAtLeast(0) until minOf(to, chars.size())) line.appendCell(this, i)
+    }
+
+    internal fun appendCell(source: TerminalLine, index: Int) {
+        setCluster(chars.size(), source.clusters?.get(index))
+        addChar(source.chars.get(index) to source.styles.getTextStyle(index))
+    }
+
+    internal fun wideAt(index: Int) = index + 1 in 0 until chars.size() && chars.get(index + 1).isSoftHyphen
 
     var wrapped = false
 
@@ -39,7 +71,7 @@ class TerminalLine {
     fun getText(): String {
         val sb = StringBuilder()
 
-        if (chars.isEmpty() || chars.get(0).isNull) {
+        if (chars.isEmpty()) {
             return sb.toString()
         }
 
@@ -55,7 +87,7 @@ class TerminalLine {
                 } else if (ch.isSoftHyphen) {
                     continue
                 } else {
-                    sb.append(ch)
+                    sb.append(clusters?.get(j) ?: ch.toString())
                 }
             }
 
@@ -82,6 +114,10 @@ class TerminalLine {
      * @param offset 从哪一个元素的哪一个下标开始
      */
     private fun modifyChars(offset: Int, count: Int, buffer: CharBuffer) {
+        if (count == 0) return
+        splitAt(offset)
+        splitAt(offset + count)
+        while (chars.size() < offset) addChar(Char.Space to buffer.style)
         for (i in 0 until offset) {
             if (chars.size() > i) {
                 if (chars.get(i).isNull) {
@@ -94,6 +130,7 @@ class TerminalLine {
 
         for (i in 0 until count) {
             val index = offset + i
+            setCluster(index, buffer.clusters[i])
             if (index >= chars.size()) {
                 chars.add(buffer.chars[i])
                 styles.add(buffer.style)
@@ -105,42 +142,15 @@ class TerminalLine {
     }
 
 
-    private fun segments(): List<Pair<String, TextStyle>> {
-        val list = mutableListOf<Pair<StringBuilder, TextStyle>>()
-        for (i in 0 until chars.size()) {
-            val e = Pair(chars.get(i), styles.getTextStyle(i))
-            if (list.isEmpty()) {
-                list.add(Pair(StringBuilder(), e.second))
-            }
-            if (e.second != list.last().second) {
-                list.add(Pair(StringBuilder(), e.second))
-            }
-            list.last().first.append(if (e.first.isNull) Char.Space else e.first)
-        }
-        return list.map { Pair(it.first.toString(), it.second) }
-    }
-
     fun characters(): MutableList<Triple<String, TextStyle, Int>> {
-        val characters = mutableListOf<Triple<String, TextStyle, Int>>()
-        val breakIterator = BreakIterator.getCharacterInstance()
-        for (e in segments()) {
-            breakIterator.setText(e.first)
-            var start = breakIterator.first()
-            var end = breakIterator.next()
-            while (end != BreakIterator.DONE) {
-                val grapheme = e.first.substring(start, end).dropWhile { it == Char.SoftHyphen }
-                if (grapheme.isNotEmpty()) {
-                    var width = 0
-                    for (char in grapheme.chars()) {
-                        width += max(1, mk_wcwidth(char))
-                    }
-                    characters.add(Triple(grapheme, e.second, width))
-                }
-                start = end
-                end = breakIterator.next()
-            }
+        val result = mutableListOf<Triple<String, TextStyle, Int>>()
+        var i = 0
+        while (i < chars.size()) {
+            val width = if (wideAt(i)) 2 else 1
+            result.add(Triple(cellText(i).ifEmpty { " " }, styles.getTextStyle(i), width))
+            i += width
         }
-        return characters
+        return result
     }
 
     /**
@@ -149,7 +159,13 @@ class TerminalLine {
      * @see [eraseChars]
      */
     fun deleteChars(offset: Int, count: Int, c: Pair<Char, TextStyle>) {
-        for (i in 0 until count) {
+        if (offset !in 0 until chars.size() || count <= 0) return
+        val removed = minOf(count, chars.size() - offset)
+        splitAt(offset)
+        splitAt(offset + removed)
+        clusters = clusters?.filterKeys { it !in offset until offset + removed }
+            ?.mapKeys { (i, _) -> if (i < offset) i else i - removed }?.toMutableMap()
+        for (i in 0 until removed) {
             chars.remove(offset)
             styles.remove(offset)
 
@@ -174,10 +190,14 @@ class TerminalLine {
      * 擦除字符，如果擦除的字符原本有字符那么就用空格代替。如果一旦超出原有的字符的长度，那么只保留样式
      */
     fun eraseChars(offset: Int, count: Int, c: Pair<Char, TextStyle>) {
+        if (count <= 0) return
+        splitAt(offset)
+        splitAt(offset + count)
         for (i in 0 until count) {
             if (offset + i >= chars.size()) {
                 break
             }
+            setCluster(offset + i, null)
             chars.set(offset + i, c.first)
             styles.set(offset + i, c.second)
         }
@@ -187,7 +207,14 @@ class TerminalLine {
      * 插入字符
      */
     fun insertChars(offset: Int, cols: Int, buffer: CharBuffer) {
-        for (i in 0 until buffer.size) {
+        if (offset !in 0 until cols || buffer.isEmpty()) return
+        splitAt(offset)
+        splitAt(cols - buffer.size)
+        while (chars.size() < offset) addChar(Char.Space to buffer.style)
+        clusters = clusters?.mapKeys { (i, _) -> if (i < offset) i else i + buffer.size }
+            ?.filterKeys { it < cols }?.toMutableMap()
+        for (i in 0 until minOf(buffer.size, cols - offset)) {
+            setCluster(offset + i, buffer.clusters[i])
             chars.insert(i + offset, buffer.chars[i])
             styles.insert(i + offset, buffer.style)
             if (chars.size() > cols) {
@@ -214,9 +241,7 @@ class TerminalLine {
 
 class CharBuffer : Iterable<Char> {
 
-    companion object {
-        private val breakIterator = BreakIterator.getCharacterInstance()
-    }
+    internal val clusters = mutableMapOf<Int, String>()
 
     val size get() = chars.size
     val chars: CharArray
@@ -230,16 +255,23 @@ class CharBuffer : Iterable<Char> {
     constructor(text: String, style: TextStyle) {
         this.style = style
 
+        if (text.all { it in ' '..'~' }) {
+            this.chars = text.toCharArray()
+            return
+        }
         val chars = mutableListOf<Char>()
+        val breakIterator = BreakIterator.getCharacterInstance()
         breakIterator.setText(text)
         var start = breakIterator.first()
         var end = breakIterator.next()
         while (end != BreakIterator.DONE) {
             val ch = text.substring(start, end)
-            chars.addAll(ch.toCharArray().toList())
-            if (ch.length == 1 && mk_wcwidth(ch.first()) == 2) {
-                chars.add(Char.SoftHyphen)
-            }
+            val code = ch.codePointAt(0)
+            val wide = mk_wcwidth(ch.first()) == 2 || code in 0x1f000..0x1faff ||
+                code in 0x20000..0x3fffd || '\ufe0f' in ch
+            if (ch.length > 1) clusters[chars.size] = ch
+            chars.add(if (ch.first().isSurrogate()) '\ufffd' else ch.first())
+            if (wide) chars.add(Char.SoftHyphen)
             start = end
             end = breakIterator.next()
         }
@@ -248,7 +280,11 @@ class CharBuffer : Iterable<Char> {
     }
 
     fun chunked(offset: Int, length: Int): CharBuffer {
-        return CharBuffer(chars.copyOfRange(offset, offset + length), style)
+        return CharBuffer(chars.copyOfRange(offset, offset + length), style).also { result ->
+            if (clusters.isNotEmpty()) for (i in 0 until length) {
+                clusters[offset + i]?.let { result.clusters[i] = it }
+            }
+        }
     }
 
     fun isEmpty(): Boolean {

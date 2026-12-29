@@ -96,10 +96,7 @@ open class SelectionModelImpl(private val terminal: Terminal) : SelectionModel {
                 val to = right.coerceAtMost(chars.size)
 
                 if (from < to) {
-                    val selected = chars.subList(from, to)
-                        .filter { !it.first.isNull && !it.first.isSoftHyphen }
-                        .joinToString("") { it.first.toString() }
-                    sb.append(selected)
+                    for (i in from until to) sb.append(line.cellText(i))
                 }
 
                 if (lineNum != bottom) {
@@ -111,21 +108,7 @@ open class SelectionModelImpl(private val terminal: Terminal) : SelectionModel {
             val iterator = getChars(start, end)
             while (iterator.hasNext()) {
                 val line = iterator.next()
-                val chars = line.chars()
-                if (chars.isEmpty() || chars.first().first.isNull) {
-                    // fix https://github.com/TermoraDev/termora/issues/1473
-                    sb.appendLine()
-                    continue
-                }
-
-                for (e in chars) {
-                    if (e.first.isSoftHyphen) {
-                        continue
-                    } else if (e.first.isNull) {
-                        break
-                    }
-                    sb.append(e.first)
-                }
+                sb.append(line.getText())
 
                 if (line.wrapped) {
                     continue
@@ -166,14 +149,7 @@ open class SelectionModelImpl(private val terminal: Terminal) : SelectionModel {
                     startPosition.y -> {
                         val endCols = if (startPosition.y == endPosition.y) endPosition.x else cols
                         val offset = startPosition.x - 1
-                        val chars = current.chars()
-                        val count = chars.size
-                        TerminalLine(
-                            chars.subList(
-                                offset,
-                                min(endCols, count)
-                            )
-                        ).apply {
+                        current.slice(offset, endCols).apply {
                             wrapped = hasNext() && current.wrapped
                         }
                     }
@@ -184,7 +160,7 @@ open class SelectionModelImpl(private val terminal: Terminal) : SelectionModel {
                         if (endPosition.x == count) {
                             current
                         } else {
-                            TerminalLine(chars.subList(0, min(endPosition.x, count)))
+                            current.slice(0, endPosition.x)
                         }
                     }
 

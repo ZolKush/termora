@@ -1,7 +1,6 @@
 package app.termora.actions
 
 import app.termora.I18n
-import org.slf4j.LoggerFactory
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
@@ -10,7 +9,6 @@ import java.awt.datatransfer.UnsupportedFlavorException
 class TerminalCopyAction : AnAction() {
     companion object {
         const val COPY = "TerminalCopy"
-        private val log = LoggerFactory.getLogger(TerminalCopyAction::class.java)
     }
 
     init {
@@ -36,9 +34,6 @@ class TerminalCopyAction : AnAction() {
         }
 
         systemClipboard.setContents(StringSelection(text), null)
-        if (log.isTraceEnabled) {
-            log.trace("Copy to clipboard. {}", text)
-        }
     }
 
 

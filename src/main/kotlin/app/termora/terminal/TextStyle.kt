@@ -42,12 +42,15 @@ value class TextStyle(val value: Long) {
     // 双下划线
     val doublyUnderline: Boolean get() = (value shr 7 and 1L) == 1L
 
+    val fgRgb: Boolean get() = value and (1L shl 8) != 0L
+    val bgRgb: Boolean get() = value and (1L shl 9) != 0L
+
     fun foreground(foreground: Int): TextStyle {
-        return copy(foreground = foreground)
+        return copy(foreground = foreground, fgRgb = false)
     }
 
     fun background(background: Int): TextStyle {
-        return copy(background = background)
+        return copy(background = background, bgRgb = false)
     }
 
     fun bold(bold: Boolean): TextStyle {
@@ -83,7 +86,7 @@ value class TextStyle(val value: Long) {
     }
 
     fun copyOnlyColors(): TextStyle {
-        return TextStyle().copy(foreground = foreground, background = background)
+        return TextStyle().copy(foreground = foreground, background = background, fgRgb = fgRgb, bgRgb = bgRgb)
     }
 
     fun copy(
@@ -96,7 +99,9 @@ value class TextStyle(val value: Long) {
         inverse: Boolean = this.inverse,
         blink: Boolean = this.blink,
         dim: Boolean = this.dim,
-        doublyUnderline: Boolean = this.doublyUnderline
+        doublyUnderline: Boolean = this.doublyUnderline,
+        fgRgb: Boolean = this.fgRgb && foreground == this.foreground,
+        bgRgb: Boolean = this.bgRgb && background == this.background
     ): TextStyle {
         var value: Long = 0
 
@@ -120,6 +125,8 @@ value class TextStyle(val value: Long) {
         if (doublyUnderline)
             value = value or (1L shl 7)
 
+        if (fgRgb) value = value or (1L shl 8)
+        if (bgRgb) value = value or (1L shl 9)
         return TextStyle(value)
     }
 }

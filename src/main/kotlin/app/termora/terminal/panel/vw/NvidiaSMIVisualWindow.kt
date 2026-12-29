@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 import org.apache.commons.lang3.StringUtils
 import org.jdesktop.swingx.JXBusyLabel
 import org.slf4j.LoggerFactory
-import org.xml.sax.EntityResolver
+import org.w3c.dom.Document
 import org.xml.sax.InputSource
 import java.awt.BorderLayout
 import java.awt.CardLayout
@@ -24,7 +24,8 @@ import java.awt.Dimension
 import java.awt.GridLayout
 import java.io.StringReader
 import javax.swing.*
-import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.xpath.XPath
 import javax.xml.xpath.XPathFactory
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -33,13 +34,89 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
 
     companion object {
         private val log = LoggerFactory.getLogger(NvidiaSMIVisualWindow::class.java)
+        private val INVALID_POWER_VALUES = setOf("n/a", "[n/a]", "not supported", "[not supported]")
+
+        internal fun createDocumentBuilder(): DocumentBuilder = app.termora.SafeXml.builder()
+
+        internal fun parseNvidiaSMI(xml: String): NvidiaSMI {
+            val doc = createDocumentBuilder().parse(InputSource(StringReader(xml.replace(Regex("<!DOCTYPE nvidia_smi_log SYSTEM [^>]+>"), ""))))
+            return parseNvidiaSMI(doc)
+        }
+
+        internal fun parseNvidiaSMI(
+            doc: Document,
+            xPath: XPath = XPathFactory.newInstance().newXPath(),
+        ): NvidiaSMI {
+            val nvidiaSMI = NvidiaSMI(
+                driverVersion = xPath.compile("/nvidia_smi_log/driver_version/text()").evaluate(doc),
+                cudaVersion = xPath.compile("/nvidia_smi_log/cuda_version/text()").evaluate(doc),
+            )
+            val attachedGPUs = doc.getElementsByTagName("gpu").length.coerceAtMost(256)
+
+            for (i in 1..attachedGPUs) {
+                val gpu = GPU(
+                    productName = xPath.compile("/nvidia_smi_log/gpu[${i}]/product_name/text()").evaluate(doc),
+                    minorNumber = xPath.compile("/nvidia_smi_log/gpu[${i}]/minor_number/text()").evaluate(doc)
+                        .toIntOrNull() ?: 0,
+                    tempText = xPath.compile("/nvidia_smi_log/gpu[${i}]/temperature/gpu_temp/text()").evaluate(doc),
+                    powerUsageText = firstValidPowerText(
+                        doc,
+                        xPath,
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/average_power_draw/text()",
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/instant_power_draw/text()",
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/power_draw/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/average_power_draw/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/instant_power_draw/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/power_draw/text()",
+                    ),
+                    powerCapText = firstValidPowerText(
+                        doc,
+                        xPath,
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/current_power_limit/text()",
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/power_limit/text()",
+                        "/nvidia_smi_log/gpu[${i}]/gpu_power_readings/max_power_limit/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/current_power_limit/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/power_limit/text()",
+                        "/nvidia_smi_log/gpu[${i}]/power_readings/max_power_limit/text()",
+                    ),
+                    memoryUsageText = xPath.compile("/nvidia_smi_log/gpu[${i}]/fb_memory_usage/used/text()")
+                        .evaluate(doc),
+                    memoryCapText = xPath.compile("/nvidia_smi_log/gpu[${i}]/fb_memory_usage/total/text()")
+                        .evaluate(doc),
+                    gpu = xPath.compile("/nvidia_smi_log/gpu[${i}]/utilization/gpu_util/text()")
+                        .evaluate(doc).split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                )
+
+                nvidiaSMI.gpus.add(
+                    gpu.copy(
+                        temp = gpu.tempText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                        powerUsage = gpu.powerUsageText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                        powerCap = gpu.powerCapText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                        memoryUsage = gpu.memoryUsageText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                        memoryCap = gpu.memoryCapText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
+                    )
+                )
+            }
+
+            return nvidiaSMI
+        }
+
+        private fun firstValidPowerText(doc: Document, xPath: XPath, vararg expressions: String): String {
+            for (expr in expressions) {
+                val value = xPath.compile(expr).evaluate(doc).trim()
+                if (value.isNotEmpty() && value.lowercase() !in INVALID_POWER_VALUES) {
+                    return value
+                }
+            }
+            return StringUtils.EMPTY
+        }
     }
 
     private val nvidiaSMIPanel by lazy { NvidiaSMIPanel() }
     private val busyLabel = JXBusyLabel()
     private val errorPanel = FormBuilder.create().layout(FormLayout("pref:grow", "20dlu, pref, 5dlu, pref"))
         .add(JLabel(FlatSVGIcon(Icons.warningDialog.name, 60, 60))).xy(1, 2, "center, fill")
-        .add(JLabel("Not supported")).xy(1, 4, "center, fill")
+        .add(JLabel(I18n.getString("termora.not-supported"))).xy(1, 4, "center, fill")
         .build()
     private val loadingPanel = FormBuilder.create().layout(FormLayout("pref:grow", "20dlu, pref"))
         .add(busyLabel).xy(1, 2, "center, fill")
@@ -88,7 +165,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
         Disposer.register(this, nvidiaSMIPanel)
     }
 
-    private data class GPU(
+    internal data class GPU(
         /**
          * 名称 product_name
          */
@@ -108,7 +185,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
         var tempText: String = StringUtils.EMPTY,
 
         /**
-         * 使用的功率 gpu_power_readings.power_draw
+         * 使用的功率 gpu_power_readings.{average_power_draw,instant_power_draw,power_draw}
          *
          * 单位：W
          */
@@ -116,7 +193,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
         var powerUsageText: String = StringUtils.EMPTY,
 
         /**
-         * 功率大小 gpu_power_readings.max_power_limit
+         * 功率大小 gpu_power_readings.{current_power_limit,power_limit,max_power_limit}
          *
          * 单位：W
          */
@@ -148,7 +225,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
         var gpu: Double = 0.0
     )
 
-    private class NvidiaSMI(
+    internal class NvidiaSMI(
         val driverVersion: String = StringUtils.EMPTY,
         val cudaVersion: String = StringUtils.EMPTY,
         val gpus: MutableList<GPU> = mutableListOf<GPU>(),
@@ -177,13 +254,13 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
                         BorderFactory.createEmptyBorder(4, 4, 4, 4),
                     )
                 )
-                .add("GPU: ").xy(1, rows)
+                .add("${I18n.getString("termora.visual-window.nvidia-smi.gpu")}: ").xy(1, rows)
                 .add(gpuProgressBar).xy(3, rows).apply { rows += step }
-                .add("Temp: ").xy(1, rows)
+                .add("${I18n.getString("termora.visual-window.nvidia-smi.temperature")}: ").xy(1, rows)
                 .add(tempProgressBar).xy(3, rows).apply { rows += step }
-                .add("Mem: ").xy(1, rows)
+                .add("${I18n.getString("termora.visual-window.nvidia-smi.memory")}: ").xy(1, rows)
                 .add(memProgressBar).xy(3, rows).apply { rows += step }
-                .add("Power: ").xy(1, rows)
+                .add("${I18n.getString("termora.visual-window.nvidia-smi.power")}: ").xy(1, rows)
                 .add(powerProgressBar).xy(3, rows).apply { rows += step }
                 .build()
             add(p, BorderLayout.CENTER)
@@ -223,11 +300,11 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
                         )
                     )
                     .add(Box.createHorizontalGlue()).xy(1, 1)
-                    .add("Driver: ").xy(2, 1)
+                    .add("${I18n.getString("termora.visual-window.nvidia-smi.driver")}: ").xy(2, 1)
                     .add(driverVersionLabel).xy(3, 1)
                     .add("CUDA: ").xy(5, 1)
                     .add(cudaVersionLabel).xy(6, 1)
-                    .add("GPUS: ").xy(8, 1)
+                    .add("${I18n.getString("termora.visual-window.nvidia-smi.gpus")}: ").xy(8, 1)
                     .add(gpusLabel).xy(9, 1)
                     .add(Box.createHorizontalGlue()).xy(10, 1)
                     .build(), BorderLayout.NORTH
@@ -284,40 +361,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
                 return
             }
 
-            nvidiaSMI = NvidiaSMI(
-                driverVersion = xPath.compile("/nvidia_smi_log/driver_version/text()").evaluate(doc),
-                cudaVersion = xPath.compile("/nvidia_smi_log/cuda_version/text()").evaluate(doc),
-            )
-            val attachedGPUs = xPath.compile("/nvidia_smi_log/attached_gpus/text()").evaluate(doc).toIntOrNull() ?: 0
-
-            for (i in 1..attachedGPUs) {
-                val gpu = GPU(
-                    productName = xPath.compile("/nvidia_smi_log/gpu[${i}]/product_name/text()").evaluate(doc),
-                    minorNumber = xPath.compile("/nvidia_smi_log/gpu[${i}]/minor_number/text()").evaluate(doc)
-                        .toIntOrNull() ?: 0,
-                    tempText = xPath.compile("/nvidia_smi_log/gpu[${i}]/temperature/gpu_temp/text()").evaluate(doc),
-                    powerUsageText = xPath.compile("/nvidia_smi_log/gpu[${i}]/gpu_power_readings/power_draw/text()")
-                        .evaluate(doc),
-                    powerCapText = xPath.compile("/nvidia_smi_log/gpu[${i}]/gpu_power_readings/max_power_limit/text()")
-                        .evaluate(doc),
-                    memoryUsageText = xPath.compile("/nvidia_smi_log/gpu[${i}]/fb_memory_usage/used/text()")
-                        .evaluate(doc),
-                    memoryCapText = xPath.compile("/nvidia_smi_log/gpu[${i}]/fb_memory_usage/total/text()")
-                        .evaluate(doc),
-                    gpu = xPath.compile("/nvidia_smi_log/gpu[${i}]/utilization/gpu_util/text()")
-                        .evaluate(doc).split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                )
-
-                nvidiaSMI.gpus.add(
-                    gpu.copy(
-                        temp = gpu.tempText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                        powerUsage = gpu.powerUsageText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                        powerCap = gpu.powerCapText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                        memoryUsage = gpu.memoryUsageText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                        memoryCap = gpu.memoryCapText.split(StringUtils.SPACE).first().toDoubleOrNull() ?: 0.0,
-                    )
-                )
-            }
+            nvidiaSMI = parseNvidiaSMI(doc, xPath)
 
             withContext(Dispatchers.Swing) {
                 if (isFirst) {
@@ -363,7 +407,7 @@ internal class NvidiaSMIVisualWindow(tab: SSHTerminalTab, visualWindowManager: V
             g.tempProgressBar.value = gpu.temp.toInt()
             g.tempProgressBar.string = if (isPercentage) "${g.tempProgressBar.value}%" else gpu.tempText
 
-            g.powerProgressBar.value = (gpu.powerUsage / gpu.powerCap * 100.0).toInt()
+            g.powerProgressBar.value = if (gpu.powerCap > 0.0) (gpu.powerUsage / gpu.powerCap * 100.0).toInt() else 0
             g.powerProgressBar.string = if (isPercentage) "${g.powerProgressBar.value}%"
             else "${gpu.powerUsageText}/${gpu.powerCapText}"
 

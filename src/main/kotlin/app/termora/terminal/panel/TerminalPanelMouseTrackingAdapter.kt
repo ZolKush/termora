@@ -30,7 +30,7 @@ class TerminalPanelMouseTrackingAdapter(
                 || mouseMode == MouseMode.MOUSE_REPORTING_ALL_MOTION
 
     override fun mousePressed(e: MouseEvent) {
-        if (isNotMouseTracking) {
+        if (isNotMouseTracking || e.isShiftDown) {
             return
         }
         if (shouldSendMouseData) {
@@ -44,7 +44,7 @@ class TerminalPanelMouseTrackingAdapter(
 
 
     override fun mouseReleased(e: MouseEvent) {
-        if (isNotMouseTracking) {
+        if (isNotMouseTracking || e.isShiftDown) {
             return
         }
         if (shouldSendMouseData) {
@@ -57,21 +57,49 @@ class TerminalPanelMouseTrackingAdapter(
     }
 
     override fun mouseMoved(e: MouseEvent) {
-        if (mouseMode == MouseMode.MOUSE_REPORTING_ALL_MOTION) {
+        if (mouseMode == MouseMode.MOUSE_REPORTING_ALL_MOTION && e.isShiftDown.not()) {
             val p = terminalPanel.pointToPosition(e.point)
             // release - for 1000/1005/1015 mode
-            mouseReport(3, p.x, p.y)
+            mouseReport(35 or mouseModifiers(e), p.x, p.y)
         }
     }
 
+    private fun mouseModifiers(event: MouseEvent): Int =
+        (if (event.isControlDown) 16 else 0) or (if (event.isAltDown || event.isMetaDown) 8 else 0)
+
+    override fun mouseDragged(e: MouseEvent) {
+        if (e.isShiftDown || mouseMode !in listOf(MouseMode.MOUSE_REPORTING_BUTTON_MOTION, MouseMode.MOUSE_REPORTING_ALL_MOTION)) return
+        val button = when {
+            e.modifiersEx and MouseEvent.BUTTON1_DOWN_MASK != 0 -> 0
+            e.modifiersEx and MouseEvent.BUTTON2_DOWN_MASK != 0 -> 1
+            e.modifiersEx and MouseEvent.BUTTON3_DOWN_MASK != 0 -> 2
+            else -> return
+        }
+        val p = terminalPanel.pointToPosition(e.point)
+        mouseReport(32 or button or mouseModifiers(e), p.x, p.y)
+    }
+
     override fun mouseWheelMoved(e: MouseWheelEvent) {
-        if (this.shouldSendMouseData || terminalModel.isAlternateScreenBuffer()) {
-            val unitsToScroll = e.unitsToScroll
+        if (e.isShiftDown) {
+            return
+        }
+
+        val unitsToScroll = abs(e.unitsToScroll).coerceIn(1, 100)
+        if (shouldSendMouseData) {
+            val position = terminalPanel.pointToPosition(e.point)
+            val event = AWTTerminalMouseEvent(e)
+            for (i in 0 until unitsToScroll) {
+                sendMouseEvent(position, event, TerminalMouseEventType.Pressed)
+            }
+            return
+        }
+
+        if (terminalModel.isAlternateScreenBuffer()) {
             val encode = terminal.getKeyEncoder()
-                .encode(TerminalKeyEvent(if (e.wheelRotation < 0) KeyEvent.VK_UP else KeyEvent.VK_DOWN))
+                .encode(TerminalKeyEvent(if (e.preciseWheelRotation < 0) KeyEvent.VK_UP else KeyEvent.VK_DOWN))
             if (encode.isBlank()) return
             val bytes = encode.toByteArray(writer.getCharset())
-            for (i in 0 until abs(unitsToScroll)) {
+            for (i in 0 until unitsToScroll) {
                 writer.write(TerminalWriter.WriteRequest.fromBytes(bytes))
             }
         }
@@ -93,13 +121,9 @@ class TerminalPanelMouseTrackingAdapter(
         var cb = event.button.code
         if (eventType == TerminalMouseEventType.Pressed) {
             if (event.button == TerminalMouseButton.ScrollDown || event.button == TerminalMouseButton.ScrollUp) {
-                val offset = TerminalMouseButton.ScrollDown.code
-                cb -= offset
-                // scroll flag
-                //  64 - this is scroll event
-                cb = cb or 64
+                cb = if (event.button == TerminalMouseButton.ScrollUp) 64 else 65
             }
-            cb = cb or event.modifiers
+            cb = cb or (if (event.isCtrlDown) 16 else 0) or (if (event.isAltDown || event.isMetaDown) 8 else 0)
         } else if (eventType == TerminalMouseEventType.Released) {
             cb = if (isSGRMouseMode) {
                 // for SGR 1006 style, internal use only
@@ -109,7 +133,7 @@ class TerminalPanelMouseTrackingAdapter(
                 // release - for 1000/1005/1015 mode
                 cb or 3
             }
-            cb = cb or event.modifiers
+            cb = cb or (if (event.isCtrlDown) 16 else 0) or (if (event.isAltDown || event.isMetaDown) 8 else 0)
         }
 
         mouseReport(cb, position.x, position.y)
@@ -122,7 +146,7 @@ class TerminalPanelMouseTrackingAdapter(
         val sb = StringBuilder()
         var charset = Charsets.UTF_8
 
-        if (isUTF8MouseMode) {
+        if (isUTF8MouseMode && !isSGRMouseMode) {
             sb.append(ControlCharacters.ESC).append("[M")
                 .append((32 + cb).toChar()).append((32 + x).toChar())
                 .append((32 + y).toChar())
@@ -142,11 +166,11 @@ class TerminalPanelMouseTrackingAdapter(
             }
         } else if (isUrxvtMouseMode) {
             sb.append(ControlCharacters.ESC).append("[")
-                .append(32 + cb).append(x).append(y).append('M')
+                .append(32 + cb).append(';').append(x).append(';').append(y).append('M')
         } else {
             charset = Charsets.ISO_8859_1
             sb.append(ControlCharacters.ESC).append("[M")
-                .append((32 + cb).toChar()).append((32 + x).toChar()).append(x).append((32 + y).toChar())
+                .append((32 + cb).toChar()).append((32 + x).coerceAtMost(255).toChar()).append((32 + y).coerceAtMost(255).toChar())
         }
 
         writer.write(TerminalWriter.WriteRequest.fromBytes(sb.toString().toByteArray(charset)))
