@@ -1,4 +1,4 @@
-# Termora 2.0.0-beta.18
+# Termora 2.1.x
 
 ## Что изменилось в beta.18
 
@@ -43,12 +43,14 @@ TERMORA_BASE_DATA_DIR="$HOME/.termora-restored" ./Termora/bin/Termora --import-p
 
 Задача `:jpackage` создаёт образ приложения. Задаче `:dist` нужны Inno Setup 7 в переменной ISCC (полный путь к ISCC.exe) или Linux binutils, desktop-file-utils и исполняемые build/toolchain/appimagetool и build/toolchain/runtime-x86_64. Версии и контрольные суммы указаны в [prepare-ci.ps1](packaging/prepare-ci.ps1). Изменение инструментов по ссылкам continuous остановит сборку до проверки новых хэшей.
 
-Ветки и pull request запускают проверки. Публикация настроена только при отправке тега, совпадающего с VERSION, например `2.0.0-beta.18`. В выпуск включаются три файла, SHA256SUMS и подтверждение происхождения в GitHub. Бета-версии отмечаются как предварительные. Для EXE не настроена подпись Authenticode.
+Ветки и pull request запускают проверки. Публикация настроена только при отправке тега, совпадающего с VERSION, например `2.1.0`. В выпуск включаются три файла, SHA256SUMS и подтверждение происхождения в GitHub. Бета-версии отмечаются как предварительные. Для EXE не настроена подпись Authenticode.
 
 
 ## Публикация
 
-После успешной проверки ветки `2.x` в [GitHub Actions](https://github.com/ZolKush/termora/actions/workflows/release.yml) подпишите тег на проверенном коммите. Сверьте его идентификатор с запуском Actions.
+Вся разработка серии 2.1.x идёт в основной ветке `main-2.1.0`. После 2.1.0 повышайте номер исправления в `VERSION` до 2.1.1, 2.1.2, 2.1.3 и далее в той же ветке. Перед публикацией обновите `RELEASE.md` для выбранной версии.
+
+После успешной проверки ветки `main-2.1.0` в [GitHub Actions](https://github.com/ZolKush/termora/actions/workflows/release.yml) подпишите тег на проверенном коммите. Сверьте его идентификатор с запуском Actions.
 
 ```powershell
 $version = (Get-Content -Raw VERSION).Trim()

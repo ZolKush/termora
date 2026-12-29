@@ -992,7 +992,7 @@ class SettingsOptionsPane : OptionsPane() {
             var rows = 1
             val step = 2
 
-            val branch = if (Application.isUnknownVersion()) "2.x" else Application.getVersion()
+            val branch = if (Application.isUnknownVersion()) "main-2.1.0" else Application.getVersion()
 
             val builder = FormBuilder.create().padding("$FORM_MARGIN, $FORM_MARGIN, $FORM_MARGIN, $FORM_MARGIN")
                 .layout(layout).debug(false)
