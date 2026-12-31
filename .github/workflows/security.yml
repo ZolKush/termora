@@ -31,6 +31,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Test checksum review offline
+        run: pwsh -NoProfile -File packaging/checksums/test.ps1
       - name: Review locked Maven coordinates independently of Gradle resolution
         shell: pwsh
         env:

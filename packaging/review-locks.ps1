@@ -1,17 +1,9 @@
 # Read only tracked lockfiles from the two commits, without executing the PR's Gradle scripts.
 $ErrorActionPreference = 'Stop'
-function Get-LockedCoordinates([string]$Revision) {
-    if ($Revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Expected a commit SHA' }
-    $lines = git grep -h -E '^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:' $Revision -- gradle.lockfile settings-gradle.lockfile 'plugins/*/gradle.lockfile'
-    if ($LASTEXITCODE -ne 0) { throw 'Unable to read Gradle locks' }
-    $lines | ForEach-Object {
-        if ($_ -cnotmatch '^([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+)=') { throw 'Unexpected lock entry' }
-        $Matches[1]
-    } | Sort-Object -CaseSensitive -Unique
-}
+. "$PSScriptRoot/locks.ps1"
 
-$old = Get-LockedCoordinates $env:BASE_SHA
-$new = Get-LockedCoordinates $env:HEAD_SHA
+$old = (Get-TermoraLocks $env:BASE_SHA).Coordinate | Sort-Object -CaseSensitive -Unique
+$new = (Get-TermoraLocks $env:HEAD_SHA).Coordinate | Sort-Object -CaseSensitive -Unique
 $changes = @(Compare-Object $old $new -CaseSensitive)
 if (!$changes.Count) { return }
 $report = @(
