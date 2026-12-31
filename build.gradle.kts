@@ -9,6 +9,8 @@ plugins {
 group = "app.termora"
 version = file("VERSION").readText().trim()
 
+val pinned = libs.versions
+
 allprojects {
     repositories {
         mavenCentral()
@@ -27,20 +29,20 @@ allprojects {
     configurations.configureEach {
         resolutionStrategy.eachDependency {
             val fixed = when (requested.group) {
-                "commons-codec" -> "1.23.0"
-                "commons-io" -> "2.22.0"
-                "org.bouncycastle" -> "1.87"
+                "commons-codec" -> pinned.commons.codec.get()
+                "commons-io" -> pinned.commons.io.get()
+                "org.bouncycastle" -> pinned.bouncycastle.get()
                 "com.fasterxml.jackson.core", "com.fasterxml.jackson.datatype", "com.fasterxml.jackson" ->
                     if (requested.name == "jackson-annotations") "2.23" else "2.23.1"
                 "org.springframework.security" -> "7.2.1"
                 "org.apache.logging.log4j" -> "2.26.1"
-                "org.apache.sshd" -> "2.21.0"
-                "com.squareup.okhttp3" -> "5.5.1"
+                "org.apache.sshd" -> pinned.sshd.core.get()
+                "com.squareup.okhttp3" -> pinned.okhttp.get()
                 "com.squareup.okio" -> "3.19.0"
                 "org.mozilla" -> "1.9.3"
                 else -> when (requested.name) {
-                    "commons-lang3" -> "3.22.0"
-                    "slf4j-api", "jcl-over-slf4j" -> "2.0.20"
+                    "commons-lang3" -> pinned.commons.lang3.get()
+                    "slf4j-api", "jcl-over-slf4j" -> pinned.slf4j.get()
                     "snappy-java" -> "1.1.10.13"
                     "guava" -> "33.8.0-jre"
                     "gson" -> "2.15.0"
@@ -49,8 +51,8 @@ allprojects {
                 }
             }
             if (requested.group == "org.bouncycastle" && requested.name.endsWith("-jdk15on"))
-                useTarget("org.bouncycastle:" + requested.name.replace("-jdk15on", "-jdk18on") + ":1.87")
-            else if (requested.group == "org.ini4j") useTarget("org.jetbrains.intellij.deps:ini4j:0.5.5-2")
+                useTarget("org.bouncycastle:" + requested.name.replace("-jdk15on", "-jdk18on") + ":" + pinned.bouncycastle.get())
+            else if (requested.group == "org.ini4j") useTarget("org.jetbrains.intellij.deps:ini4j:" + pinned.ini4j.get())
             else if (fixed != null) useVersion(fixed)
         }
     }

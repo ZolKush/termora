@@ -5,7 +5,28 @@ updates:
     schedule:
       interval: "daily"
     open-pull-requests-limit: 25
+    groups:
+      kotlin:
+        patterns: ["org.jetbrains.kotlin:*", "org.jetbrains.kotlin.*:*"]
+      sshd:
+        patterns: ["org.apache.sshd:*"]
+      jgit:
+        patterns: ["org.eclipse.jgit:*"]
+      bouncycastle:
+        patterns: ["org.bouncycastle:*"]
+      okhttp:
+        patterns: ["com.squareup.okhttp3:*"]
+      flatlaf:
+        patterns: ["com.formdev:flatlaf*"]
+      jna:
+        patterns: ["net.java.dev.jna:*"]
+      exposed:
+        patterns: ["org.jetbrains.exposed:*"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
+    groups:
+      actions:
+        patterns: ["actions/*"]
+        update-types: ["minor", "patch"]

@@ -1,4 +1,5 @@
 # Intended only for disposable GitHub runners. Use an existing JBR SDK for local development.
+param([switch]$SdkOnly)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Expected an x64 GitHub runner' }
 
@@ -29,6 +30,7 @@ tar -xzf $archive -C $homeDir --strip-components=1
 if ($LASTEXITCODE) { throw 'JBR extraction failed' }
 "JAVA_HOME=$homeDir" >> $env:GITHUB_ENV
 "$homeDir/bin" >> $env:GITHUB_PATH
+if ($SdkOnly) { return }
 
 if ($IsWindows) {
     $inno = "$env:RUNNER_TEMP/inno.exe"

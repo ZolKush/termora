@@ -23,6 +23,7 @@ commons-io = "2.22.0"
 jbr-api = "17.1.10.1"
 okhttp = "5.5.1"
 sshd-core = "2.21.0"
+bouncycastle = "1.87"
 jgit = "8.0.0.202612020050-r"
 jnafilechooser = "1.1.2"
 xodus = "2.0.1"
@@ -93,8 +94,8 @@ jsvg = { module = "com.github.weisj:jsvg", version.ref = "jsvg" }
 dom4j = { module = "org.dom4j:dom4j", version.ref = "dom4j" }
 semver4j = { module = "org.semver4j:semver4j", version.ref = "semver4j" }
 
-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version = "1.87" }
-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version = "1.87" }
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 sshd-sftp = { module = "org.apache.sshd:sshd-sftp", version.ref = "sshd-core" }
 minio = { module = "io.minio:minio", version = "9.0.4" }
 aliyunsdkoss = { module = "com.aliyun.oss:aliyun-sdk-oss", version = "3.18.5" }

@@ -1,0 +1,133 @@
+name: Security checks
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    # The release workflow already runs this check on pushes and pull requests.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pwsh -File packaging/audit.ps1
+
+  review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Review locked Maven coordinates independently of Gradle resolution
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./packaging/review-locks.ps1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          warn-only: true
+          retry-on-snapshot-warnings: false
+
+  monitor:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check pinned tools and upstream sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pwsh -File packaging/monitor.ps1
+
+  secrets:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan changed commits without logging matches
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 2 --max-time 60 --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+          export GITLEAKS_CONFIG="$GITHUB_WORKSPACE/.gitleaks.toml"
+          if [[ -n "$BASE" ]] && git -C "$GITHUB_WORKSPACE" cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            ./gitleaks git --log-opts="$BASE..$HEAD" --redact=100 --no-banner "$GITHUB_WORKSPACE"
+          else
+            ./gitleaks dir --redact=100 --no-banner "$GITHUB_WORKSPACE"
+          fi
+
+  graph:
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./packaging/prepare-ci.ps1 -SdkOnly
+      - run: ./gradlew --no-daemon --no-parallel --dependency-verification strict -I packaging/graph.init.gradle.kts :dependencySnapshot
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-snapshot
+          path: build/dependency-snapshot.json
+          if-no-files-found: error
+          retention-days: 1
+
+  submit:
+    needs: graph
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dependency-snapshot
+      - name: Submit only the current default branch snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -e '.sha == env.GITHUB_SHA and .ref == env.GITHUB_REF and (.manifests | length > 0)' dependency-snapshot.json
+          for delay in 0 15 45; do
+            sleep "$delay"
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+            if [[ "$latest" != "$GITHUB_SHA" ]]; then
+              echo 'A newer revision has replaced this snapshot.'
+              exit 0
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/dependency-graph/snapshots" --input dependency-snapshot.json; then
+              exit 0
+            fi
+          done
+          exit 1

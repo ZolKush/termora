@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "airtable-api-key"
+[[rules.allowlists]]
+description = "Swing table model assignment"
+condition = "AND"
+paths = ['''(^|/)src/main/kotlin/app/termora/keymgr/KeyManagerPanel\.kt$''']
+regexTarget = "line"
+regexes = ['''^\s*keyPairTable\.model = keyPairTableModel\s*$''']
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Legacy database migration test fixture"
+condition = "AND"
+paths = ['''(^|/)src/test/kotlin/app/termora/database/ProfileTest\.kt$''']
+regexTarget = "line"
+regexes = ['''^\s*private val key = "1234567890abcdef"\s*$''']

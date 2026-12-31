@@ -79,6 +79,21 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Inventory the packaged application (CycloneDX)
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        id: sbom
+        continue-on-error: true
+        shell: pwsh
+        run: ./packaging/sbom.ps1
+      - name: Keep the inventory separate from release downloads
+        if: steps.sbom.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ runner.os }}-x64
+          path: build/termora.cdx.json
+          if-no-files-found: error
+          retention-days: 30
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'ZolKush/termora'

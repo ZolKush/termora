@@ -45,6 +45,15 @@ TERMORA_BASE_DATA_DIR="$HOME/.termora-restored" ./Termora/bin/Termora --import-p
 
 Ветки и pull request запускают проверки. Публикация настроена только при отправке тега, совпадающего с VERSION, например `2.1.0`. В выпуск включаются три файла, SHA256SUMS и подтверждение происхождения в GitHub. Бета-версии отмечаются как предварительные. Для EXE не настроена подпись Authenticode.
 
+## Проверки зависимостей в GitHub
+
+В [настройках форка](https://github.com/ZolKush/termora/settings/security_analysis) нужны Dependency graph, Dependabot alerts, security updates и version updates. На форках GitHub требует отдельно включить проверку версий. Расписание и группы библиотек заданы в [dependabot.yml](.github/dependabot.yml). CodeQL для GitHub Actions работает через Default setup. Перед подключением Java и Kotlin проверьте [поддержку Kotlin 2.5](https://github.com/github/codeql/issues/23167) и охват исходников всех модулей.
+
+[Security checks](.github/workflows/security.yml) ежедневно в 04:17 UTC запускает OSV и сверяет версии инструментов, контрольные суммы AppImage и изменения upstream. Вручную проверку можно запустить через Run workflow или локально командой `pwsh -File packaging/monitor.ps1`. В сводке запуска Review означает, что требуется оценить изменение. При недоступности источника или несовпадении SHA-256 задание завершается ошибкой. Контрольные коммиты Termora и ZModem в скрипте меняйте только после разбора изменений. После 60 дней без активности в публичном репозитории [GitHub отключает расписание](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+После push в основную ветку Gradle сверяет граф каждого модуля с его lock-файлом. Снимок отправляет отдельное задание без запуска кода проекта с правом записи. Для PR доступны сводка изменений lock-файлов, Gitleaks и информационный Dependency Review. Граф Gradle для PR не публикуется, поэтому сводку GitHub дополняет проверка OSV. Если PR Dependabot не проходит строгую проверку, изучите отчёт `diagnostics-*`, сверьте новые POM, JAR и метаданные с независимыми официальными источниками. Не принимайте сгенерированные суммы автоматически. Перед слиянием проверьте совместимость и сборку на обеих ОС.
+
+При сборке по тегу и ручном запуске Build and release Termora отдельные артефакты `sbom-*-x64` хранятся 30 дней. В них перечислены JAR приложения и migration, извлечённые нативные файлы и модули JBR из образа. Это инвентаризация образа до установки, без внешнего упаковщика. Локально после `:jpackage` с тем же `JAVA_HOME` выполните `pwsh -File packaging/sbom.ps1`. Результат находится в `build/termora.cdx.json`.
 
 ## Публикация
 
