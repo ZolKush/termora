@@ -5,7 +5,8 @@
 com.fasterxml.uuid:java-uuid-generator:5.2.1=compileClasspath,runtimeCompileOnly
 com.fifesoft:autocomplete:4.0.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.fifesoft:languagesupport:4.0.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.fifesoft:rsyntaxtextarea:4.1.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.fifesoft:rsyntaxtextarea:4.1.0=compileClasspath
+com.fifesoft:rsyntaxtextarea:4.2.0=runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.formdev:flatlaf-extras:3.8=compileClasspath,runtimeCompileOnly
 com.formdev:flatlaf-swingx:3.8=compileClasspath,runtimeCompileOnly
 com.formdev:flatlaf:3.8=compileClasspath,runtimeCompileOnly
